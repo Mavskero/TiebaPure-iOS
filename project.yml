@@ -33,7 +33,7 @@ targets:
         weak: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.infinityf4p.tiebapure
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.mavskero.tiebapure
         INFOPLIST_FILE: TiebaPure/Resources/Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         MARKETING_VERSION: "1.4.15-mav.1"
@@ -52,7 +52,7 @@ targets:
         buildPhase: resources
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.infinityf4p.tiebapure.open-in
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.mavskero.tiebapure.open-in
         INFOPLIST_FILE: TiebaPureOpenIn/Info.plist
         APPLICATION_EXTENSION_API_ONLY: YES
         SKIP_INSTALL: YES
