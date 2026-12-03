@@ -15,6 +15,7 @@ struct SettingsView: View {
     @AppStorage(EdgeBackPreferences.enabledKey) private var edgeBackEnabled = true
     @AppStorage(EdgeBackPreferences.widthKey) private var edgeBackWidth = EdgeBackPreferences.defaultWidth
     @AppStorage(EdgeBackPreferences.hapticsKey) private var edgeBackHaptics = true
+    @AppStorage(EdgeBackPreferences.sidesKey) private var edgeBackSides = EdgeBackSides.both.rawValue
 
     var body: some View {
         Form {
@@ -56,6 +57,13 @@ struct SettingsView: View {
                 .accessibilityIdentifier("settings-edge-back-toggle")
 
                 if edgeBackEnabled {
+                    Picker("边缘", selection: $edgeBackSides) {
+                        ForEach(EdgeBackSides.allCases) { side in
+                            Text(side.title).tag(side.rawValue)
+                        }
+                    }
+                    .accessibilityIdentifier("settings-edge-back-sides-picker")
+
                     VStack(alignment: .leading, spacing: TiebaPureTheme.Spacing.xs) {
                         HStack {
                             Text("边缘宽度")
@@ -74,7 +82,7 @@ struct SettingsView: View {
             } header: {
                 Text("手势")
             } footer: {
-                Text("像安卓的返回手势：从屏幕左边缘或右边缘向内滑，依次收起键盘、关闭图片、返回上一页、关闭弹出页；在进吧和我的页面回到首页。双栏时左边缘先返回左栏、右边缘先返回右栏，这一栏没有可返回的页面时返回另一栏。")
+                Text("像安卓的返回手势：从屏幕左边缘或右边缘向内滑，依次收起键盘、关闭图片、返回上一页、关闭弹出页；在进吧和我的页面回到首页；在首页最上级回到顶部并刷新，之后 3 秒内再滑一次退出。双栏时左边缘先返回左栏、右边缘先返回右栏，这一栏没有可返回的页面时返回另一栏。")
             }
 
             Section {

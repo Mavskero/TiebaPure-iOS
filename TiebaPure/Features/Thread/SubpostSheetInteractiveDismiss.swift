@@ -212,6 +212,8 @@ struct SubpostSheetInteractiveDismissSurface<Content: View>: View {
                     dismissGesture(containerSize: containerSize),
                     isEnabled: isEnabled && phase != .dismissing
                 )
+                // Its swipe to close is a SwiftUI drag: keep its touches.
+                .swipeTapGuardExempt()
                 .accessibilityAction(named: "关闭楼中楼") {
                     finishDismissal(containerHeight: containerSize.height)
                 }

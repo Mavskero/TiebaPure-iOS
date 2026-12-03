@@ -1,3 +1,4 @@
+import AVKit
 import SwiftUI
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
@@ -12,36 +13,69 @@ import UIKit.UIGestureRecognizerSubclass
 //      two-column layout the column the swipe started in goes back first);
 //   4. close a sheet or full-screen page (as a pull-down would; sheets that
 //      refuse, such as an unsent reply, stay);
-//   5. on 进吧 / 我的, go to 首页.
+//   5. on 进吧 / 我的, go to 首页;
+//   6. at the top of 首页, scroll the feed to the top and refresh it (a
+//      firmer tap), and for about 3 s after that one more swipe leaves the
+//      app ("再滑一次退出").
 //
 // It is one recognizer on the window that wins over scrolling, paging and
-// the system's own Back so the edge always means Back.
+// the system's own Back so the edge always means Back. A second window
+// recognizer (`SwipeTapGuard`) makes sure a swipe anywhere else never ends
+// as a tap.
 
 enum EdgeBackPreferences {
     static let enabledKey = "edgeBack.enabled"
     static let widthKey = "edgeBack.edgeWidth"
     static let hapticsKey = "edgeBack.haptics"
+    static let sidesKey = "edgeBack.sides"
     static let defaultWidth: Double = 28
     static let widths: ClosedRange<Double> = 12...64
 
     static var enabled: Bool { UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true }
     static var haptics: Bool { UserDefaults.standard.object(forKey: hapticsKey) as? Bool ?? true }
+    static var sides: EdgeBackSides {
+        UserDefaults.standard.string(forKey: sidesKey).flatMap(EdgeBackSides.init(rawValue:)) ?? .both
+    }
     static var width: Double {
         let stored = (UserDefaults.standard.object(forKey: widthKey) as? NSNumber)?.doubleValue ?? defaultWidth
         return min(max(stored, widths.lowerBound), widths.upperBound)
     }
 }
 
+enum EdgeBackSides: String, CaseIterable, Identifiable {
+    case both, left, right
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .both: "左右两侧"
+        case .left: "仅左侧"
+        case .right: "仅右侧"
+        }
+    }
+}
+
 /// The swipe's geometry, kept free of UIKit for tests.
 enum EdgeBackPolicy {
-    /// 1 from the left edge, -1 from the right one, nil away from both. A
-    /// narrow pane reserves at most a quarter of its width per side.
-    static func direction(x: CGFloat, width: CGFloat, edge: CGFloat) -> CGFloat? {
+    /// 1 from the left edge, -1 from the right one, nil away from both (or
+    /// from a side switched off). A narrow pane reserves at most a quarter
+    /// of its width per side.
+    static func direction(x: CGFloat, width: CGFloat, edge: CGFloat,
+                          sides: EdgeBackSides = .both) -> CGFloat? {
         guard width.isFinite, width > 0, (0...width).contains(x) else { return nil }
         let strip = min(width / 4, edge)
-        if x <= strip { return 1 }
-        if x >= width - strip { return -1 }
+        if x <= strip, sides != .right { return 1 }
+        if x >= width - strip, sides != .left { return -1 }
         return nil
+    }
+
+    /// How long after a Back refresh of 首页 one more swipe leaves the app.
+    static let exitWindow: TimeInterval = 3
+
+    /// Movement past this many points makes a touch a swipe, never a tap.
+    static let swipeSlop: CGFloat = 14
+
+    static func isSwipe(dx: CGFloat, dy: CGFloat) -> Bool {
+        hypot(dx, dy) > swipeSlop
     }
 
     /// Mostly sideways and inward.
@@ -67,9 +101,19 @@ enum EdgeBackPolicy {
     func edgeBackClose()
 }
 
-/// What 首页 Back does on the other tabs; set by the tab view.
-@MainActor enum EdgeBackHome {
-    static var action: (() -> Void)?
+/// What Back does at the root of the tabs; set by the tab view.
+@MainActor enum EdgeBackRoot {
+    /// Switches to 首页 (nil while 首页 is showing).
+    static var goHome: (() -> Void)?
+    /// Scrolls 首页 to the top and refreshes it.
+    static var refreshHome: (() -> Void)?
+    /// Until when one more Back leaves the app.
+    static var exitArmedUntil: Date?
+
+    static var exitArmed: Bool {
+        guard let exitArmedUntil else { return false }
+        return Date() < exitArmedUntil
+    }
 }
 
 /// Stacks whose Back is switched off for a moment (a write in progress).
@@ -89,6 +133,8 @@ enum EdgeBackPolicy {
     case pop(UINavigationController)
     case dismiss(UIViewController)
     case home(() -> Void)
+    case refresh(() -> Void)
+    case exit
 
     var isPop: Bool {
         if case .pop = self { return true }
@@ -125,7 +171,9 @@ enum EdgeBackPolicy {
                sheet.delegate?.presentationControllerShouldDismiss?(sheet) == false { return nil }
             return .dismiss(top)
         }
-        if let home = EdgeBackHome.action { return .home(home) }
+        if let home = EdgeBackRoot.goHome { return .home(home) }
+        if EdgeBackRoot.exitArmed { return .exit }
+        if let refresh = EdgeBackRoot.refreshHome { return .refresh(refresh) }
         return nil
     }
 
@@ -170,7 +218,24 @@ enum EdgeBackPolicy {
                 if let sheet { sheet.delegate?.presentationControllerDidDismiss?(sheet) }
             }
         case let .home(action):
+            EdgeBackRoot.exitArmedUntil = nil
             action()
+        case let .refresh(action):
+            action()
+            EdgeBackRoot.exitArmedUntil = Date().addingTimeInterval(EdgeBackPolicy.exitWindow)
+        case .exit:
+            EdgeBackRoot.exitArmedUntil = nil
+            // Back to the home screen, as Android's Back leaves the app.
+            UIControl().sendAction(#selector(URLSessionTask.suspend), to: UIApplication.shared, for: nil)
+        }
+    }
+
+    /// The arrow's symbol for this step.
+    var symbol: String? {
+        switch self {
+        case .refresh: "arrow.clockwise"
+        case .exit: "rectangle.portrait.and.arrow.right"
+        default: nil
         }
     }
 }
@@ -213,6 +278,7 @@ struct EdgeBackInstaller: UIViewRepresentable {
             handle: { [weak back] pan in back?.drag(pan) }
         )
         window.addGestureRecognizer(pan)
+        window.addGestureRecognizer(SwipeTapGuard())
         objc_setAssociatedObject(window, &key, back, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     }
 
@@ -242,7 +308,7 @@ struct EdgeBackInstaller: UIViewRepresentable {
                 transition = driver
                 driver.begin(in: nav, fromRight: pan.inward < 0) { [weak self] in self?.transition = nil }
             } else {
-                let arrow = EdgeBackIndicator(fromRight: pan.inward < 0)
+                let arrow = EdgeBackIndicator(fromRight: pan.inward < 0, symbol: step.symbol)
                 host.addSubview(arrow)
                 arrow.place(edgeX: pan.inward > 0 ? 0 : width, y: start.y)
                 indicator = arrow
@@ -258,8 +324,9 @@ struct EdgeBackInstaller: UIViewRepresentable {
                 distance: distance, speed: pan.velocity(in: host).x * pan.inward, width: width)
             if let transition {
                 transition.end(finish: completed)
-            } else if completed {
-                step?.perform()
+            } else if completed, let step {
+                step.perform()
+                if case .refresh = step { confirmRefresh() }
             }
             finishIndicator()
         case .cancelled, .failed:
@@ -267,6 +334,16 @@ struct EdgeBackInstaller: UIViewRepresentable {
             finishIndicator()
         default:
             break
+        }
+    }
+
+    /// A firmer tap than Back's, and the hint that one more swipe leaves.
+    private func confirmRefresh() {
+        if EdgeBackPreferences.haptics {
+            UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+        }
+        if let window {
+            EdgeBackToast.show("再滑一次退出", in: window, for: EdgeBackPolicy.exitWindow)
         }
     }
 
@@ -319,7 +396,8 @@ private final class EdgeBackPan: UIPanGestureRecognizer, UIGestureRecognizerDele
     private func direction(at point: CGPoint) -> CGFloat? {
         guard let host = view else { return nil }
         return EdgeBackPolicy.direction(
-            x: point.x - host.bounds.minX, width: host.bounds.width, edge: EdgeBackPreferences.width)
+            x: point.x - host.bounds.minX, width: host.bounds.width, edge: EdgeBackPreferences.width,
+            sides: EdgeBackPreferences.sides)
     }
 
     func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
@@ -472,7 +550,7 @@ private final class EdgeBackIndicator: UIView {
     private let size: CGFloat = 40
     private var edgeX: CGFloat = 0
 
-    init(fromRight: Bool) {
+    init(fromRight: Bool, symbol: String? = nil) {
         self.fromRight = fromRight
         super.init(frame: CGRect(x: 0, y: 0, width: 40, height: 40))
         isUserInteractionEnabled = false
@@ -482,7 +560,7 @@ private final class EdgeBackIndicator: UIView {
         layer.shadowOpacity = 0.18
         layer.shadowRadius = 6
         layer.shadowOffset = CGSize(width: 0, height: 2)
-        arrow.image = UIImage(systemName: fromRight ? "chevron.right" : "chevron.left",
+        arrow.image = UIImage(systemName: symbol ?? (fromRight ? "chevron.right" : "chevron.left"),
                               withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .bold))
         arrow.tintColor = .secondaryLabel
         arrow.contentMode = .center
@@ -518,6 +596,175 @@ private final class EdgeBackIndicator: UIView {
     }
 }
 
+/// A touch that moved like a swipe never ends as a tap, anywhere in the
+/// app: a swipe meant for Back that started outside the edge strip, or any
+/// other drag that nothing scrolled, must not open whatever the finger
+/// happened to start on. Once a single finger has moved past the slop, the
+/// touch is withdrawn from the views (SwiftUI buttons and rows, UIKit
+/// controls, list cells). Gesture recognizers keep their touches, so
+/// scrolling, paging, pinching, context menus and the viewers' pans work as
+/// before. Sliders, switches, segmented controls, text, the system video
+/// player and views marked with `swipeTapGuardExempt()` keep their drags.
+final class SwipeTapGuard: UIGestureRecognizer, UIGestureRecognizerDelegate {
+    private var start: CGPoint?
+
+    init() {
+        super.init(target: nil, action: nil)
+        delegate = self
+        cancelsTouchesInView = true
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard start == nil, touches.count == 1, event.allTouches?.count ?? 0 <= 1,
+              let touch = touches.first, let view else {
+            if state == .possible { state = .failed }
+            return
+        }
+        start = touch.location(in: view)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard state == .possible, let start, let view, let touch = touches.first else { return }
+        if event.allTouches?.count ?? 0 > 1 {
+            state = .failed
+            return
+        }
+        let point = touch.location(in: view)
+        guard EdgeBackPolicy.isSwipe(dx: point.x - start.x, dy: point.y - start.y) else { return }
+        if Self.keepsDrag(touch, at: start, in: view) {
+            state = .failed
+            return
+        }
+        // A scroll view holds a touch back from its content until it knows
+        // the touch is not a scroll. A sideways swipe in a vertical list
+        // never scrolls, so on lift the held "down" and "up" reach the row
+        // together, as a tap. Dropping the hold keeps them from arriving.
+        for recognizer in touch.gestureRecognizers ?? [] where Self.holdsTouches(recognizer) {
+            recognizer.isEnabled = false
+            recognizer.isEnabled = true
+        }
+        state = .began
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        state = state == .began || state == .changed ? .ended : .failed
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        state = state == .began || state == .changed ? .cancelled : .failed
+    }
+
+    override func reset() {
+        super.reset()
+        start = nil
+    }
+
+    /// Never in anyone's way: it only takes the touch away from views.
+    func gestureRecognizer(_ gesture: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    override func canPrevent(_ prevented: UIGestureRecognizer) -> Bool { false }
+
+    /// UIScrollView's private recognizer that delays touches to its content.
+    private static func holdsTouches(_ recognizer: UIGestureRecognizer) -> Bool {
+        recognizer.delaysTouchesBegan && recognizer.view is UIScrollView
+            && (recognizer is UIPanGestureRecognizer) == false
+    }
+
+    /// Views whose own drag is the point of touching them.
+    private static func keepsDrag(_ touch: UITouch, at start: CGPoint, in window: UIView) -> Bool {
+        var view = touch.view
+        while let current = view {
+            if current is UISlider || current is UISwitch || current is UISegmentedControl
+                || current is UIStepper || current is UITextInput || current is UIDatePicker
+                || current is UIPickerView {
+                return true
+            }
+            view = current.superview
+        }
+        // The system video player's scrubber and controls.
+        var responder: UIResponder? = touch.view
+        while let current = responder {
+            if current is AVPlayerViewController { return true }
+            responder = current.next
+        }
+        return SwipeTapGuardExemption.contains(start, in: window)
+    }
+}
+
+/// Areas whose SwiftUI drag gestures must keep their touches.
+@MainActor enum SwipeTapGuardExemption {
+    fileprivate static let markers = NSHashTable<UIView>.weakObjects()
+
+    static func contains(_ point: CGPoint, in window: UIView) -> Bool {
+        markers.allObjects.contains { marker in
+            guard marker.window === window else { return false }
+            return marker.convert(marker.bounds, to: window).contains(point)
+        }
+    }
+}
+
+private struct SwipeTapGuardExemptMarker: UIViewRepresentable {
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        SwipeTapGuardExemption.markers.add(view)
+        return view
+    }
+    func updateUIView(_ view: UIView, context: Context) {}
+}
+
+extension View {
+    /// Keeps this area's own drag gestures (for example a swipe to close)
+    /// from being taken away by `SwipeTapGuard`.
+    func swipeTapGuardExempt() -> some View {
+        background(SwipeTapGuardExemptMarker().accessibilityHidden(true))
+    }
+}
+
+/// A short message at the bottom of the window, like Android's toast.
+@MainActor enum EdgeBackToast {
+    private static weak var current: UIView?
+
+    static func show(_ text: String, in window: UIWindow, for duration: TimeInterval) {
+        current?.removeFromSuperview()
+        let label = PaddedLabel()
+        label.text = text
+        label.font = .preferredFont(forTextStyle: .subheadline)
+        label.textColor = .label
+        label.backgroundColor = UIColor.secondarySystemBackground.withAlphaComponent(0.96)
+        label.layer.cornerRadius = 18
+        label.layer.masksToBounds = true
+        label.isUserInteractionEnabled = false
+        label.accessibilityTraits = .staticText
+        let size = label.intrinsicContentSize
+        let bottom = window.safeAreaInsets.bottom + 96
+        label.frame = CGRect(x: (window.bounds.width - size.width) / 2,
+                             y: window.bounds.height - bottom - size.height,
+                             width: size.width, height: size.height)
+        label.autoresizingMask = [.flexibleLeftMargin, .flexibleRightMargin, .flexibleTopMargin]
+        label.alpha = 0
+        window.addSubview(label)
+        current = label
+        UIAccessibility.post(notification: .announcement, argument: text)
+        UIView.animate(withDuration: 0.18) { label.alpha = 1 }
+        UIView.animate(withDuration: 0.25, delay: max(0, duration - 0.25), options: [], animations: {
+            label.alpha = 0
+        }) { _ in label.removeFromSuperview() }
+    }
+
+    private final class PaddedLabel: UILabel {
+        override var intrinsicContentSize: CGSize {
+            let size = super.intrinsicContentSize
+            return CGSize(width: size.width + 32, height: size.height + 16)
+        }
+        override func drawText(in rect: CGRect) {
+            super.drawText(in: rect.insetBy(dx: 16, dy: 8))
+        }
+    }
+}
+
 @MainActor private weak var edgeBackFoundResponder: UIResponder?
 extension UIResponder {
     @objc private func edgeBackCaptureFirstResponder(_ sender: Any?) { edgeBackFoundResponder = self }
@@ -528,3 +775,4 @@ extension UIResponder {
         return edgeBackFoundResponder
     }
 }
+

@@ -305,14 +305,16 @@ private struct MainTabView: View {
             }
         )
         .background(EdgeBackInstaller().frame(width: 0, height: 0).accessibilityHidden(true))
-        .onAppear { updateEdgeBackHome() }
-        .onChange(of: selectedTab) { _ in updateEdgeBackHome() }
+        .onAppear { updateEdgeBackRoot() }
+        .onChange(of: selectedTab) { _ in updateEdgeBackRoot() }
     }
 
-    /// Edge Back on the root of 进吧 / 我的 goes to 首页, as Android's Back
-    /// leaves a secondary tab for the first one.
-    private func updateEdgeBackHome() {
-        EdgeBackHome.action = selectedTab == .home ? nil : { selectedTab = .home }
+    /// Edge Back at the root of the tabs, as Android's Back: 进吧 / 我的 go
+    /// to 首页; 首页 scrolls to the top and refreshes, the same as tapping
+    /// its tab again.
+    private func updateEdgeBackRoot() {
+        EdgeBackRoot.goHome = selectedTab == .home ? nil : { selectedTab = .home }
+        EdgeBackRoot.refreshHome = { homeRefreshToken += 1 }
     }
 
     @available(iOS 18.0, *)

@@ -33,3 +33,18 @@ final class EdgeBackPolicyTests: XCTestCase {
         XCTAssertTrue(EdgeBackPolicy.armed(distance: 80, width: 300))
     }
 }
+
+final class EdgeBackPolicySidesAndSwipeTests: XCTestCase {
+    func testSidesSettingTurnsOneEdgeOff() {
+        XCTAssertEqual(EdgeBackPolicy.direction(x: 10, width: 400, edge: 28, sides: .left), 1)
+        XCTAssertNil(EdgeBackPolicy.direction(x: 390, width: 400, edge: 28, sides: .left))
+        XCTAssertNil(EdgeBackPolicy.direction(x: 10, width: 400, edge: 28, sides: .right))
+        XCTAssertEqual(EdgeBackPolicy.direction(x: 390, width: 400, edge: 28, sides: .right), -1)
+    }
+
+    func testSmallJitterIsStillATapButAMoveIsASwipe() {
+        XCTAssertFalse(EdgeBackPolicy.isSwipe(dx: 6, dy: 8))
+        XCTAssertTrue(EdgeBackPolicy.isSwipe(dx: 20, dy: 0))
+        XCTAssertTrue(EdgeBackPolicy.isSwipe(dx: 0, dy: -18))
+    }
+}
