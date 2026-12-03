@@ -99,6 +99,7 @@ struct ReaderSplitDetailPlaceholder: View {
 /// iPhone and narrow iPad Split View behavior is unchanged.
 struct ReaderSplitLayout<Route: Hashable, ListColumn: View, DetailRoot: View>: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.displayScale) private var displayScale
 
     let account: Account?
     @Binding var navigationPath: [Route]
@@ -127,7 +128,16 @@ struct ReaderSplitLayout<Route: Hashable, ListColumn: View, DetailRoot: View>: V
     }
 
     var body: some View {
-        if horizontalSizeClass == .regular {
+        if horizontalSizeClass == .regular, DuoDevice.isDuoHardware {
+            GeometryReader { geometry in
+                duoNavigation(
+                    plan: DuoLayoutPolicy.plan(
+                        size: geometry.size,
+                        fold: DuoLayoutPolicy.fold(in: geometry)
+                    )
+                )
+            }
+        } else if horizontalSizeClass == .regular {
             GeometryReader { geometry in
                 let leadingColumnWidth = ReaderSplitColumnWidthPolicy.preferredWidth(
                     containerWidth: geometry.size.width
@@ -144,25 +154,85 @@ struct ReaderSplitLayout<Route: Hashable, ListColumn: View, DetailRoot: View>: V
         NavigationSplitView(columnVisibility: .constant(.doubleColumn)) {
             splitListNavigation(leadingColumnWidth: leadingColumnWidth)
         } detail: {
-            NavigationStack(path: $detailPath) {
-                detailRoot(ReaderSplitDetailPlaceholder())
-                    .navigationDestination(for: ReaderSplitThreadRoute.self) { route in
-                        ThreadDetailView(
-                            account: account,
-                            threadID: route.threadID,
-                            forumID: route.forumID,
-                            initialPostID: route.initialPostID,
-                            initialDestination: route.initialDestination,
-                            ownThreadDeletionTarget: route.ownThreadDeletionTarget,
-                            mainPostFallback: route.mainPostFallback
-                        )
-                        // Replacing the selection must never reuse the
-                        // previous thread's loaded state.
-                        .id(route)
-                    }
-            }
+            detailStack
         }
         .navigationSplitViewStyle(.balanced)
+    }
+
+    private var detailStack: some View {
+        NavigationStack(path: $detailPath) {
+            detailRoot(ReaderSplitDetailPlaceholder())
+                .navigationDestination(for: ReaderSplitThreadRoute.self) { route in
+                    ThreadDetailView(
+                        account: account,
+                        threadID: route.threadID,
+                        forumID: route.forumID,
+                        initialPostID: route.initialPostID,
+                        initialDestination: route.initialDestination,
+                        ownThreadDeletionTarget: route.ownThreadDeletionTarget,
+                        mainPostFallback: route.mainPostFallback
+                    )
+                    // Replacing the selection must never reuse the
+                    // previous thread's loaded state.
+                    .id(route)
+                }
+        }
+    }
+
+    /// iPhone Duo inner screen. `NavigationSplitView` still collapses to a
+    /// single stack on an iPhone, so the two columns are laid out directly
+    /// and their boundary follows the fold.
+    private func duoNavigation(plan: DuoSplitPlan) -> some View {
+        // One layout for every posture keeps both stacks (and the open
+        // thread's loaded state) alive when the device folds or unfolds.
+        DuoSplitColumnsLayout(plan: plan) {
+            duoListColumn
+            duoFoldSeparator(plan: plan)
+            detailStack
+        }
+    }
+
+    private var duoListColumn: some View {
+        NavigationStack(path: $navigationPath) {
+            listColumn()
+                // The stack inherits the trailing inset of the whole tab
+                // (the status bar / tab bar strip at the screen edge) even
+                // when the column ends at the fold, which would leave a
+                // blank band beside the list. The container around the
+                // columns already keeps clear of the real inset.
+                .ignoresSafeArea(.container, edges: .trailing)
+        }
+        .environment(\.isReaderSplitListColumn, true)
+        .environment(
+            \.readerSplitOpenThread,
+            ReaderSplitOpenThreadAction(open: resolvedOpenThread)
+        )
+    }
+
+    /// A hairline between the columns, widened to cover the fold band so
+    /// nothing readable sits on the crease.
+    private func duoFoldSeparator(plan: DuoSplitPlan) -> some View {
+        let hairline = 1 / max(displayScale, 1)
+        let vertical: Bool
+        let thickness: CGFloat
+        switch plan {
+        case let .sideBySide(_, gap):
+            vertical = true
+            thickness = gap
+        case let .stacked(_, gap):
+            vertical = false
+            thickness = gap
+        }
+        return ZStack {
+            if thickness > 0 {
+                TiebaPureTheme.ColorToken.readerGroupedBackground
+            }
+            Rectangle()
+                .fill(Color(uiColor: .separator))
+                .frame(width: vertical ? hairline : nil, height: vertical ? nil : hairline)
+        }
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
     }
 
     @ViewBuilder
