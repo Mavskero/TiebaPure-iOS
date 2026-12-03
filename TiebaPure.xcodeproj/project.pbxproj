@@ -119,6 +119,7 @@
 		89CFC3B17B93F48527220A39 /* PersistencePrimitives.swift in Sources */ = {isa = PBXBuildFile; fileRef = 511250E8EAC9A3A1E00A990B /* PersistencePrimitives.swift */; };
 		8CF348082F0201BCE9ED6E27 /* ForumThreadsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0060EA54C03E209E46FB2C40 /* ForumThreadsView.swift */; };
 		8D25383D8C4B4FEFBBDCB658 /* OpenInTiebaPure.js in Resources */ = {isa = PBXBuildFile; fileRef = 3C4F59298557DEA63197CAA5 /* OpenInTiebaPure.js */; };
+		D0A0D0A0D0A0D0A0D0A0D005 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = D0A0D0A0D0A0D0A0D0A0D007 /* InfoPlist.strings */; };
 		90A1EF7B8679DC1058702486 /* ForumListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 944D4064677A9BAB7CD156BC /* ForumListView.swift */; };
 		94463A90FFDE1A58359C61B0 /* ContentDraftMigrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1CB122673DB1880647B37AE8 /* ContentDraftMigrationTests.swift */; };
 		96E558670B2758520F748005 /* ContentComposerPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08C0F8A37BD6F0E4EA09BFCD /* ContentComposerPolicyTests.swift */; };
@@ -326,6 +327,7 @@
 		3ABAA8240FEE5D60D5C61349 /* VoicePlaybackControlTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoicePlaybackControlTests.swift; sourceTree = "<group>"; };
 		3BEB3F78F38EA8D24DAA64A4 /* Anti.pb.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Anti.pb.swift; sourceTree = "<group>"; };
 		3C4F59298557DEA63197CAA5 /* OpenInTiebaPure.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = OpenInTiebaPure.js; sourceTree = "<group>"; };
+		D0A0D0A0D0A0D0A0D0A0D006 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 		3E70E625263EC96961F9D8D7 /* Voice.pb.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Voice.pb.swift; sourceTree = "<group>"; };
 		40014AEAB18EA73BA47B8C64 /* CompatibleValueChange.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompatibleValueChange.swift; sourceTree = "<group>"; };
 		41F406332470AF7C30B532A5 /* TiebaPureApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TiebaPureApp.swift; sourceTree = "<group>"; };
@@ -890,6 +892,7 @@
 			children = (
 				3C4F59298557DEA63197CAA5 /* OpenInTiebaPure.js */,
 				13D33824C028F1604024BA69 /* OpenInTiebaPureRequestHandler.swift */,
+				D0A0D0A0D0A0D0A0D0A0D007 /* InfoPlist.strings */,
 			);
 			path = TiebaPureOpenIn;
 			sourceTree = "<group>";
@@ -1090,6 +1093,7 @@
 			knownRegions = (
 				Base,
 				en,
+				"zh-Hans",
 			);
 			mainGroup = 9465B4EEAD3AD1DB2A62402D;
 			minimizedProjectReferenceProxies = 1;
@@ -1115,6 +1119,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				8D25383D8C4B4FEFBBDCB658 /* OpenInTiebaPure.js in Resources */,
+				D0A0D0A0D0A0D0A0D0A0D005 /* InfoPlist.strings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1382,6 +1387,17 @@
 			targetProxy = 60AE554C6A689B32F8E27765 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
+
+/* Begin PBXVariantGroup section */
+		D0A0D0A0D0A0D0A0D0A0D007 /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				D0A0D0A0D0A0D0A0D0A0D006 /* zh-Hans */,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
 
 /* Begin XCBuildConfiguration section */
 		0365B57042F674CEDBB13116 /* Release */ = {
