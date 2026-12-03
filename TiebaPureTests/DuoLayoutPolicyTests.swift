@@ -13,65 +13,42 @@ final class DuoLayoutPolicyTests: XCTestCase {
             isActive: true,
             in: landscape
         ))
-        XCTAssertEqual(fold.axis, .book)
         XCTAssertEqual(
             DuoLayoutPolicy.plan(size: landscape.size, fold: fold),
-            .sideBySide(listWidth: 455.5, gap: 40)
+            DuoSplitPlan(listWidth: 455.5, gap: 40)
         )
     }
 
-    func testTabletopFoldStacksThreadAboveList() throws {
-        let fold = try XCTUnwrap(DuoLayoutPolicy.fold(
-            from: CGRect(x: 0, y: 380, width: 669, height: 40),
-            isActive: true,
-            in: portrait
-        ))
-        XCTAssertEqual(fold.axis, .tabletop)
-        XCTAssertEqual(
-            DuoLayoutPolicy.plan(size: portrait.size, fold: fold),
-            .stacked(detailHeight: 380, gap: 40)
-        )
-    }
-
-    func testFlatTabletopFoldKeepsSideBySideColumns() {
-        let fold = DuoFold(
-            frame: CGRect(x: 0, y: 380, width: 669, height: 40),
-            axis: .tabletop,
-            isActive: false
-        )
-        XCTAssertEqual(
-            DuoLayoutPolicy.plan(size: portrait.size, fold: fold),
-            .sideBySide(listWidth: 335, gap: 0)
-        )
-    }
-
-    func testWithoutAFoldPortraitSplitsInHalfAndLandscapeUsesIPadProportions() {
-        XCTAssertEqual(
-            DuoLayoutPolicy.plan(size: portrait.size, fold: nil),
-            .sideBySide(listWidth: 335, gap: 0)
-        )
+    func testFlatLandscapeUsesIPadProportions() {
         XCTAssertEqual(
             DuoLayoutPolicy.plan(size: landscape.size, fold: nil),
-            .sideBySide(
+            DuoSplitPlan(
                 listWidth: ReaderSplitColumnWidthPolicy.preferredWidth(containerWidth: 867),
                 gap: 0
             )
         )
     }
 
+    func testPortraitIsSingleColumnAndLandscapeIsSplit() {
+        XCTAssertTrue(DuoLayoutPolicy.usesSingleColumn(size: portrait.size))
+        XCTAssertFalse(DuoLayoutPolicy.usesSingleColumn(size: landscape.size))
+    }
+
     func testFoldTooCloseToAnEdgeFallsBackToDefaultColumns() {
-        let fold = DuoFold(
-            frame: CGRect(x: 100, y: 0, width: 20, height: 635),
-            axis: .book,
-            isActive: true
-        )
+        let fold = DuoFold(frame: CGRect(x: 100, y: 0, width: 20, height: 635), isActive: true)
         XCTAssertEqual(
-            DuoLayoutPolicy.plan(size: landscape.size, fold: fold),
-            .sideBySide(listWidth: ReaderSplitColumnWidthPolicy.preferredWidth(containerWidth: 867), gap: 0)
+            DuoLayoutPolicy.plan(size: landscape.size, fold: fold).gap,
+            0
         )
     }
 
-    func testSquareOrEmptyRegionsAreNotFolds() {
+    func testOnlyTallThinBandsAreFolds() {
+        // A horizontal band (tabletop) or a square region is not a book fold.
+        XCTAssertNil(DuoLayoutPolicy.fold(
+            from: CGRect(x: 0, y: 380, width: 669, height: 40),
+            isActive: true,
+            in: portrait
+        ))
         XCTAssertNil(DuoLayoutPolicy.fold(
             from: CGRect(x: 10, y: 10, width: 40, height: 40),
             isActive: true,

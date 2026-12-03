@@ -117,6 +117,7 @@ private struct NativeNavigationPopGestureControl: UIViewControllerRepresentable 
             if #available(iOS 26.0, *), let previousContentGestureState {
                 navigationController.interactiveContentPopGestureRecognizer?.isEnabled = previousContentGestureState
             }
+            EdgeBackSuspension.set(false, for: navigationController)
             controlledNavigationController = nil
             previousEdgeGestureState = nil
             previousContentGestureState = nil
@@ -143,6 +144,7 @@ private struct NativeNavigationPopGestureControl: UIViewControllerRepresentable 
             if #available(iOS 26.0, *) {
                 navigationController.interactiveContentPopGestureRecognizer?.isEnabled = false
             }
+            EdgeBackSuspension.set(true, for: navigationController)
             updateDiagnostics(using: navigationController)
         }
 

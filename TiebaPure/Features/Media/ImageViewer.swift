@@ -1977,7 +1977,15 @@ private final class ImagePreviewDismissRelay {
 private final class ImagePreviewHostingController: UIHostingController<FullScreenImageView>,
     UIAdaptivePresentationControllerDelegate,
     UIViewControllerTransitioningDelegate,
-    MediaPreviewHeroTransitionParticipant {
+    MediaPreviewHeroTransitionParticipant,
+    EdgeBackClosable {
+    /// The viewer's own close (the same as its close button), for edge Back.
+    var requestClose: (() -> Void)?
+
+    func edgeBackClose() {
+        requestClose?()
+    }
+
     let session: ImagePreviewSession
     let transitionState: ImagePreviewPresentationState
     let transitionContent: ImagePreviewTransitionContentState
@@ -2260,6 +2268,7 @@ final class ImagePreviewCoordinator {
             }
         )
         dismissRelay.controller = controller
+        controller.requestClose = { dismissRelay.dismiss() }
         controller.modalPresentationStyle = .overFullScreen
         controller.modalPresentationCapturesStatusBarAppearance = true
         controller.isModalInPresentation = true

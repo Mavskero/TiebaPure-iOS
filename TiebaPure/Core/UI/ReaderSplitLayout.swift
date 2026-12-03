@@ -212,24 +212,13 @@ struct ReaderSplitLayout<Route: Hashable, ListColumn: View, DetailRoot: View>: V
     /// A hairline between the columns, widened to cover the fold band so
     /// nothing readable sits on the crease.
     private func duoFoldSeparator(plan: DuoSplitPlan) -> some View {
-        let hairline = 1 / max(displayScale, 1)
-        let vertical: Bool
-        let thickness: CGFloat
-        switch plan {
-        case let .sideBySide(_, gap):
-            vertical = true
-            thickness = gap
-        case let .stacked(_, gap):
-            vertical = false
-            thickness = gap
-        }
-        return ZStack {
-            if thickness > 0 {
+        ZStack {
+            if plan.gap > 0 {
                 TiebaPureTheme.ColorToken.readerGroupedBackground
             }
             Rectangle()
                 .fill(Color(uiColor: .separator))
-                .frame(width: vertical ? hairline : nil, height: vertical ? nil : hairline)
+                .frame(width: 1 / max(displayScale, 1))
         }
         .ignoresSafeArea()
         .accessibilityHidden(true)

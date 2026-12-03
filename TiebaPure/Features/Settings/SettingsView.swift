@@ -12,6 +12,9 @@ struct SettingsView: View {
     @State private var confirmsLogout = false
     @State private var isLoggingOut = false
     @State private var logoutErrorMessage: String?
+    @AppStorage(EdgeBackPreferences.enabledKey) private var edgeBackEnabled = true
+    @AppStorage(EdgeBackPreferences.widthKey) private var edgeBackWidth = EdgeBackPreferences.defaultWidth
+    @AppStorage(EdgeBackPreferences.hapticsKey) private var edgeBackHaptics = true
 
     var body: some View {
         Form {
@@ -44,6 +47,34 @@ struct SettingsView: View {
                 .frame(maxWidth: .infinity)
             } footer: {
                 Text("选择后会立即应用；跟随系统会随 iPhone 的外观设置自动切换。")
+            }
+
+            Section {
+                Toggle(isOn: $edgeBackEnabled) {
+                    Label("侧滑返回", systemImage: "arrow.left.and.right")
+                }
+                .accessibilityIdentifier("settings-edge-back-toggle")
+
+                if edgeBackEnabled {
+                    VStack(alignment: .leading, spacing: TiebaPureTheme.Spacing.xs) {
+                        HStack {
+                            Text("边缘宽度")
+                            Spacer(minLength: TiebaPureTheme.Spacing.sm)
+                            Text("\(Int(edgeBackWidth.rounded())) pt")
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
+                        Slider(value: $edgeBackWidth, in: EdgeBackPreferences.widths, step: 4)
+                            .accessibilityLabel("侧滑返回边缘宽度")
+                            .accessibilityValue("\(Int(edgeBackWidth.rounded())) 点")
+                    }
+                    Toggle("到位时震动", isOn: $edgeBackHaptics)
+                        .accessibilityIdentifier("settings-edge-back-haptics-toggle")
+                }
+            } header: {
+                Text("手势")
+            } footer: {
+                Text("像安卓的返回手势：从屏幕左边缘或右边缘向内滑，依次收起键盘、关闭图片、返回上一页、关闭弹出页；在进吧和我的页面回到首页。双栏时左边缘先返回左栏、右边缘先返回右栏，这一栏没有可返回的页面时返回另一栏。")
             }
 
             Section {

@@ -304,6 +304,15 @@ private struct MainTabView: View {
                 homeRefreshToken += 1
             }
         )
+        .background(EdgeBackInstaller().frame(width: 0, height: 0).accessibilityHidden(true))
+        .onAppear { updateEdgeBackHome() }
+        .onChange(of: selectedTab) { _ in updateEdgeBackHome() }
+    }
+
+    /// Edge Back on the root of 进吧 / 我的 goes to 首页, as Android's Back
+    /// leaves a secondary tab for the first one.
+    private func updateEdgeBackHome() {
+        EdgeBackHome.action = selectedTab == .home ? nil : { selectedTab = .home }
     }
 
     @available(iOS 18.0, *)
@@ -311,10 +320,12 @@ private struct MainTabView: View {
         TabView(selection: tabSelection) {
             Tab("首页", systemImage: "house", value: RootTab.home) {
                 HomeView(account: account, refreshToken: homeRefreshToken)
+                    .duoPortraitSingleColumn()
             }
 
             Tab("进吧", systemImage: "square.grid.2x2", value: RootTab.forums) {
                 ForumHubView(account: account)
+                    .duoPortraitSingleColumn()
             }
 
             Tab("我的", systemImage: "person.circle", value: RootTab.me) {
@@ -326,12 +337,14 @@ private struct MainTabView: View {
     private var legacyTabView: some View {
         TabView(selection: tabSelection) {
             HomeView(account: account, refreshToken: homeRefreshToken)
+                .duoPortraitSingleColumn()
                 .tabItem {
                     Label("首页", systemImage: "house")
                 }
                 .tag(RootTab.home)
 
             ForumHubView(account: account)
+                .duoPortraitSingleColumn()
                 .tabItem {
                     Label("进吧", systemImage: "square.grid.2x2")
                 }
