@@ -1,3 +1,3 @@
 /* Share-sheet title on Chinese devices. Info.plist keeps an ASCII name because
    SideStore registers the extension App ID under it. */
-"CFBundleDisplayName" = "用 TiebaPure 打开";
+"CFBundleDisplayName" = "用 PureTieba 打开";

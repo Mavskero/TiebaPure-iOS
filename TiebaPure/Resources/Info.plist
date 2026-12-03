@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>TiebaPure</string>
+	<string>PureTieba</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -37,7 +37,7 @@
 				<string>com.apple.package</string>
 			</array>
 			<key>UTTypeDescription</key>
-			<string>TiebaPure 本地保存备份</string>
+			<string>PureTieba 本地保存备份</string>
 			<key>UTTypeIdentifier</key>
 			<string>dev.infinityf4p.tiebapure.saved-threads-backup</string>
 			<key>UTTypeTagSpecification</key>
