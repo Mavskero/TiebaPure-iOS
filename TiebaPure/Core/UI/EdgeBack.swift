@@ -601,8 +601,8 @@ private final class EdgeBackIndicator: UIView {
 /// drag that nothing scrolled, must not open whatever the finger started on.
 ///
 /// Once one finger has moved past `slop`:
-/// - UIKit: the touch is withdrawn from the views (buttons, controls, cells),
-///   and a scroll view's held-back "down" is dropped. A sideways swipe in a
+/// - UIKit: the touch is withdrawn from the views (buttons, controls, list
+///   cells), and a scroll view's held-back "down" is dropped. A sideways swipe in a
 ///   vertical list never scrolls, so on lift the held "down" and "up" would
 ///   otherwise reach the row together, as a tap.
 /// - SwiftUI (iOS 18+): buttons and tap gestures live in one recognizer per
@@ -697,6 +697,13 @@ final class SwipeTapGuard: UIGestureRecognizer, UIGestureRecognizerDelegate {
                 if let scrollView = current as? UIScrollView { scrollViews.add(scrollView) }
                 ancestor = current.superview
             }
+            // A SwiftUI drag that already owns the swipe (a pager) keeps it
+            // whole; cancelling under it leaves the next taps swallowed.
+            // Otherwise SwiftUI's own views get their taps from the
+            // recognizer above, except List rows, whose cells select on the
+            // touch itself.
+            cancelsTouchesInView = Self.dragNoted == false
+                && (Self.isSwiftUIView(touch.view) == false || Self.isInCell(touch.view))
             state = .began
         case .began, .changed:
             state = .changed
@@ -723,6 +730,7 @@ final class SwipeTapGuard: UIGestureRecognizer, UIGestureRecognizerDelegate {
     override func reset() {
         super.reset()
         start = nil
+        cancelsTouchesInView = true
         swiftUICancelled = false
         scrollViews.removeAllObjects()
         swiftUIRecognizers.removeAllObjects()
@@ -746,6 +754,23 @@ final class SwipeTapGuard: UIGestureRecognizer, UIGestureRecognizerDelegate {
     private static func holdsTouches(_ recognizer: UIGestureRecognizer) -> Bool {
         recognizer.delaysTouchesBegan && recognizer.view is UIScrollView
             && (recognizer is UIPanGestureRecognizer) == false
+    }
+
+    private static let swiftUIBundle = Bundle(for: UIHostingController<EmptyView>.self)
+
+    /// A view SwiftUI made itself (not a UIKit view hosted inside it).
+    private static func isSwiftUIView(_ view: UIView?) -> Bool {
+        guard let view else { return false }
+        return Bundle(for: type(of: view)) == swiftUIBundle
+    }
+
+    private static func isInCell(_ view: UIView?) -> Bool {
+        var current = view
+        while let candidate = current {
+            if candidate is UICollectionViewCell || candidate is UITableViewCell { return true }
+            current = candidate.superview
+        }
+        return false
     }
 
     /// SwiftUI's recognizer that runs a hosting view's gestures.
