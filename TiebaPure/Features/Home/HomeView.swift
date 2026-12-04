@@ -95,9 +95,14 @@ struct HomeView: View {
                 }
             }
         }
+        // "首页" stays the title so back buttons and the tab keep it; the bar
+        // shows the brand wordmark in its place.
         .navigationTitle("首页")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .principal) {
+                HomeWordmark()
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     activeSearch = SearchRoute(keyword: "")
@@ -867,5 +872,45 @@ enum HomeSplitDetailBridgePolicy {
                 splitDetail: splitDetail
             )
         }
+    }
+}
+
+/// The Home bar's title: the note mark and a geometric lowercase
+/// "puretieba" — "pure" muted, "tieba" in ink, the i's dot a gold pin.
+private struct HomeWordmark: View {
+    private static let size: CGFloat = 22
+    private static let pinGold = Color(red: 0xED / 255, green: 0xB5 / 255, blue: 0x34 / 255)
+    private static let pinRing = Color(red: 0x2A / 255, green: 0x18 / 255, blue: 0x30 / 255)
+
+    private var font: Font { .custom("Futura-Bold", fixedSize: Self.size) }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image("BrandMark")
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 30, height: 30)
+            HStack(spacing: 0) {
+                Text(verbatim: "pure").foregroundStyle(.secondary)
+                Text(verbatim: "t")
+                // A dotless i with the pin in place of its dot.
+                Text(verbatim: "\u{0131}")
+                    .overlay(alignment: .top) {
+                        Circle()
+                            .fill(Self.pinGold)
+                            .overlay(Circle().strokeBorder(Self.pinRing, lineWidth: 1.4))
+                            .frame(width: Self.size * 0.36, height: Self.size * 0.36)
+                            .offset(y: Self.size * 0.08)
+                    }
+                Text(verbatim: "eba")
+            }
+            .font(font)
+            .foregroundStyle(.primary)
+        }
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("PureTieba 首页")
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("home-wordmark")
     }
 }
