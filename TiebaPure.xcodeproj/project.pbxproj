@@ -1475,7 +1475,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = "1.4.15-mav.6";
+				MARKETING_VERSION = "1.4.15-mav.7";
 				PRODUCT_BUNDLE_IDENTIFIER = io.github.mavskero.tiebapure;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -1493,7 +1493,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = "1.4.15-mav.6";
+				MARKETING_VERSION = "1.4.15-mav.7";
 				PRODUCT_BUNDLE_IDENTIFIER = "io.github.mavskero.tiebapure.open-in";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
@@ -1546,7 +1546,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = "1.4.15-mav.6";
+				MARKETING_VERSION = "1.4.15-mav.7";
 				PRODUCT_BUNDLE_IDENTIFIER = "io.github.mavskero.tiebapure.open-in";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
@@ -1565,7 +1565,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = "1.4.15-mav.6";
+				MARKETING_VERSION = "1.4.15-mav.7";
 				PRODUCT_BUNDLE_IDENTIFIER = io.github.mavskero.tiebapure;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
