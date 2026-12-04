@@ -13,9 +13,26 @@ struct SettingsView: View {
     @State private var isLoggingOut = false
     @State private var logoutErrorMessage: String?
     @AppStorage(EdgeBackPreferences.enabledKey) private var edgeBackEnabled = true
-    @AppStorage(EdgeBackPreferences.widthKey) private var edgeBackWidth = EdgeBackPreferences.defaultWidth
+    @AppStorage(EdgeBackPreferences.widthKey(.outer, .left))
+    private var outerLeftWidth = EdgeBackPreferences.defaultWidth(.outer, .left)
+    @AppStorage(EdgeBackPreferences.widthKey(.outer, .right))
+    private var outerRightWidth = EdgeBackPreferences.defaultWidth(.outer, .right)
+    @AppStorage(EdgeBackPreferences.widthKey(.inner, .left))
+    private var innerLeftWidth = EdgeBackPreferences.defaultWidth(.inner, .left)
+    @AppStorage(EdgeBackPreferences.widthKey(.inner, .right))
+    private var innerRightWidth = EdgeBackPreferences.defaultWidth(.inner, .right)
     @AppStorage(EdgeBackPreferences.hapticsKey) private var edgeBackHaptics = true
+    @AppStorage(EdgeBackPreferences.triggerKey) private var edgeBackTrigger = EdgeBackPreferences.defaultTrigger
     @AppStorage(EdgeBackPreferences.sidesKey) private var edgeBackSides = EdgeBackSides.both.rawValue
+
+    private func edgeWidth(_ screen: EdgeBackScreen, _ side: EdgeBackSide) -> Binding<Double> {
+        switch (screen, side) {
+        case (.outer, .left): $outerLeftWidth
+        case (.outer, .right): $outerRightWidth
+        case (.inner, .left): $innerLeftWidth
+        case (.inner, .right): $innerRightWidth
+        }
+    }
 
     var body: some View {
         Form {
@@ -64,25 +81,45 @@ struct SettingsView: View {
                     }
                     .accessibilityIdentifier("settings-edge-back-sides-picker")
 
-                    VStack(alignment: .leading, spacing: TiebaPureTheme.Spacing.xs) {
+                    ForEach(EdgeBackScreen.allCases) { screen in
+                        ForEach(EdgeBackSide.allCases) { side in
+                            if side == .left ? edgeBackSides != EdgeBackSides.right.rawValue
+                                             : edgeBackSides != EdgeBackSides.left.rawValue {
+                                EdgeWidthSlider(screen: screen, side: side, value: edgeWidth(screen, side),
+                                                range: EdgeBackPreferences.widths)
+                                    .accessibilityIdentifier("settings-edge-back-width-\(screen.rawValue)-\(side.rawValue)")
+                            }
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
                         HStack {
-                            Text("边缘宽度")
-                            Spacer(minLength: TiebaPureTheme.Spacing.sm)
-                            Text("\(Int(edgeBackWidth.rounded())) pt")
+                            Text("触发距离")
+                            Spacer(minLength: 8)
+                            Text("\(Int(edgeBackTrigger.rounded())) pt")
                                 .foregroundStyle(.secondary)
                                 .monospacedDigit()
                         }
-                        Slider(value: $edgeBackWidth, in: EdgeBackPreferences.widths, step: 4)
-                            .accessibilityLabel("侧滑返回边缘宽度")
-                            .accessibilityValue("\(Int(edgeBackWidth.rounded())) 点")
+                        Slider(value: $edgeBackTrigger, in: EdgeBackPreferences.triggers, step: 1)
+                            .accessibilityLabel("侧滑返回触发距离")
+                            .accessibilityValue("\(Int(edgeBackTrigger.rounded())) 点")
                     }
+                    .accessibilityIdentifier("settings-edge-back-trigger")
+                    Button("恢复默认宽度和距离") {
+                        EdgeBackPreferences.resetWidths()
+                        outerLeftWidth = EdgeBackPreferences.defaultWidth(.outer, .left)
+                        outerRightWidth = EdgeBackPreferences.defaultWidth(.outer, .right)
+                        innerLeftWidth = EdgeBackPreferences.defaultWidth(.inner, .left)
+                        innerRightWidth = EdgeBackPreferences.defaultWidth(.inner, .right)
+                        edgeBackTrigger = EdgeBackPreferences.defaultTrigger
+                    }
+                    .accessibilityIdentifier("settings-edge-back-width-reset")
                     Toggle("到位时震动", isOn: $edgeBackHaptics)
                         .accessibilityIdentifier("settings-edge-back-haptics-toggle")
                 }
             } header: {
                 Text("手势")
             } footer: {
-                Text("像安卓的返回手势：从屏幕左边缘或右边缘向内滑，依次收起键盘、关闭图片、返回上一页、关闭弹出页；在进吧和我的页面回到首页；在首页最上级回到顶部并刷新，之后 3 秒内再滑一次退出。双栏时左边缘先返回左栏、右边缘先返回右栏，这一栏没有可返回的页面时返回另一栏。")
+                Text("像安卓的返回手势：从屏幕左边缘或右边缘向内滑，依次收起键盘、关闭图片、返回上一页、关闭弹出页；在进吧和我的页面回到首页；在首页最上级回到顶部并刷新，之后 3 秒内再滑一次退出。双栏时左边缘先返回左栏、右边缘先返回右栏，这一栏没有可返回的页面时返回另一栏。\n\n侧滑区域宽度按左右、内外屏分开设置（内屏指 iPhone Duo 展开后的大屏，iPad 也用这一组）；内屏左侧默认宽 40%，留出保护壳边框。拖动滑杆时屏幕边缘会显示一层半透明区域，就是当前的感应宽度。触发距离是手指向内滑多远松手才返回（窄窗格按比例缩短），默认 75 pt。")
             }
 
             Section {

@@ -23,7 +23,7 @@ final class EdgeBackPolicyTests: XCTestCase {
     }
 
     func testCompletesByDistanceOrFlick() {
-        // 100 pt (or a quarter of a narrow pane) without pulling back.
+        // 75 pt by default (less on a narrow pane) without pulling back.
         XCTAssertTrue(EdgeBackPolicy.completes(distance: 100, speed: 0, width: 669))
         XCTAssertFalse(EdgeBackPolicy.completes(distance: 100, speed: -300, width: 669))
         XCTAssertFalse(EdgeBackPolicy.completes(distance: 60, speed: 0, width: 669))
@@ -46,5 +46,52 @@ final class EdgeBackPolicySidesAndSwipeTests: XCTestCase {
         XCTAssertFalse(EdgeBackPolicy.isSwipe(dx: 6, dy: 8))
         XCTAssertTrue(EdgeBackPolicy.isSwipe(dx: 20, dy: 0))
         XCTAssertTrue(EdgeBackPolicy.isSwipe(dx: 0, dy: -18))
+    }
+}
+
+final class EdgeBackWidthTests: XCTestCase {
+    func testLeftAndRightStripsHaveTheirOwnWidth() {
+        XCTAssertEqual(EdgeBackPolicy.direction(x: 38, width: 900, left: 39, right: 28), 1)
+        XCTAssertNil(EdgeBackPolicy.direction(x: 900 - 38, width: 900, left: 39, right: 28))
+        XCTAssertEqual(EdgeBackPolicy.direction(x: 900 - 27, width: 900, left: 39, right: 28), -1)
+    }
+
+    func testInnerAndOuterScreens() {
+        XCTAssertEqual(EdgeBackScreen.of(size: CGSize(width: 466, height: 1010)), .outer)
+        XCTAssertEqual(EdgeBackScreen.of(size: CGSize(width: 951, height: 669)), .inner)
+        XCTAssertEqual(EdgeBackScreen.of(size: CGSize(width: 669, height: 951)), .inner)
+    }
+
+    func testDefaultsKeepTheOldWidthAndWidenTheInnerLeftEdge() {
+        let defaults = UserDefaults(suiteName: "EdgeBackWidthTests")!
+        defaults.removePersistentDomain(forName: "EdgeBackWidthTests")
+        XCTAssertEqual(EdgeBackPreferences.width(.outer, .left, defaults: defaults), 28)
+        XCTAssertEqual(EdgeBackPreferences.width(.outer, .right, defaults: defaults), 28)
+        XCTAssertEqual(EdgeBackPreferences.width(.inner, .right, defaults: defaults), 28)
+        XCTAssertEqual(EdgeBackPreferences.width(.inner, .left, defaults: defaults), 39)
+        // A width set before the per-edge settings carries over.
+        defaults.set(40.0, forKey: EdgeBackPreferences.legacyWidthKey)
+        XCTAssertEqual(EdgeBackPreferences.width(.outer, .right, defaults: defaults), 40)
+        XCTAssertEqual(EdgeBackPreferences.width(.inner, .left, defaults: defaults), 56)
+        defaults.set(20.0, forKey: EdgeBackPreferences.widthKey(.inner, .left))
+        XCTAssertEqual(EdgeBackPreferences.width(.inner, .left, defaults: defaults), 20)
+        defaults.removePersistentDomain(forName: "EdgeBackWidthTests")
+    }
+}
+
+final class EdgeBackTriggerTests: XCTestCase {
+    func testDefaultTriggerIsThreeQuartersOfTheOldDistance() {
+        XCTAssertEqual(EdgeBackPolicy.defaultTrigger, 75)
+        XCTAssertEqual(EdgeBackPolicy.threshold(width: 669), 75)
+        XCTAssertFalse(EdgeBackPolicy.armed(distance: 74, width: 669))
+        XCTAssertTrue(EdgeBackPolicy.armed(distance: 75, width: 669))
+        // A narrow pane scales the same way: 300 pt wide needs 56.25 pt.
+        XCTAssertEqual(EdgeBackPolicy.threshold(width: 300), 56.25)
+    }
+
+    func testTriggerSettingMovesTheCommitPoint() {
+        XCTAssertFalse(EdgeBackPolicy.completes(distance: 100, speed: 0, width: 900, trigger: 120))
+        XCTAssertTrue(EdgeBackPolicy.completes(distance: 120, speed: 0, width: 900, trigger: 120))
+        XCTAssertTrue(EdgeBackPolicy.armed(distance: 40, width: 900, trigger: 40))
     }
 }
