@@ -313,6 +313,8 @@ private struct MainTabView: View {
     /// to 首页; 首页 scrolls to the top and refreshes, the same as tapping
     /// its tab again.
     private func updateEdgeBackRoot() {
+        // Another tab: a swipe after this is a new Back, never the second swipe of "再滑一次退出".
+        EdgeBackRoot.disarmExit()
         EdgeBackRoot.goHome = selectedTab == .home ? nil : { selectedTab = .home }
         EdgeBackRoot.refreshHome = { homeRefreshToken += 1 }
     }

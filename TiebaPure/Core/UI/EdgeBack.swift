@@ -157,12 +157,63 @@ enum EdgeBackPolicy {
     /// Scrolls 首页 to the top and refreshes it.
     static var refreshHome: (() -> Void)?
     /// Until when one more Back leaves the app.
-    static var exitArmedUntil: Date?
-
-    static var exitArmed: Bool {
-        guard let exitArmedUntil else { return false }
-        return Date() < exitArmedUntil
+    static var exitArmedUntil: Date? {
+        didSet { if exitArmedUntil == nil { EdgeBackToast.dismiss() } }
     }
+    /// The touch that armed the exit (see `EdgeBackTouchCounter`).
+    static var exitArmedTouch = 0
+
+    /// One more swipe leaves only if it is the very next thing the person does after the
+    /// refresh: within the time window, and with no other touch (a tap, a scroll, opening a
+    /// page) in between. The swipe itself is the one touch allowed after the refresh.
+    static var exitArmed: Bool {
+        guard let exitArmedUntil, Date() < exitArmedUntil,
+              EdgeBackTouchCounter.count == exitArmedTouch + 1 else { return false }
+        return true
+    }
+
+    /// Anything that moves the app elsewhere calls this: the next swipe is a fresh start.
+    static func disarmExit() {
+        if exitArmedUntil != nil { exitArmedUntil = nil }
+    }
+}
+
+/// Counts touch sequences in the app's windows, without taking part in them, so the
+/// double-swipe exit can tell whether anything happened between the two swipes.
+final class EdgeBackTouchCounter: UIGestureRecognizer, UIGestureRecognizerDelegate {
+    @MainActor static var count = 0
+
+    @MainActor static func install(on window: UIWindow) {
+        guard window.gestureRecognizers?.contains(where: { $0 is EdgeBackTouchCounter }) != true else { return }
+        window.addGestureRecognizer(EdgeBackTouchCounter())
+    }
+
+    init() {
+        super.init(target: nil, action: nil)
+        delegate = self
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        // A new sequence starts when every finger on the screen is new.
+        if (event.allTouches ?? touches).allSatisfy({ $0.phase == .began }) {
+            MainActor.assumeIsolated {
+                Self.count += 1
+                // A second touch since the refresh: the exit offer is over, and its hint goes.
+                if EdgeBackRoot.exitArmedUntil != nil, Self.count > EdgeBackRoot.exitArmedTouch + 1 {
+                    EdgeBackRoot.disarmExit()
+                }
+            }
+        }
+        state = .failed
+    }
+
+    func gestureRecognizer(_ gesture: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    override func canPrevent(_ prevented: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by preventing: UIGestureRecognizer) -> Bool { false }
 }
 
 /// Stacks whose Back is switched off for a moment (a write in progress).
@@ -252,6 +303,10 @@ enum EdgeBackPolicy {
 
     func perform() {
         switch self {
+        case .refresh, .exit: break
+        default: EdgeBackRoot.disarmExit()
+        }
+        switch self {
         case let .keyboard(responder):
             responder.resignFirstResponder()
         case let .close(closable):
@@ -272,6 +327,7 @@ enum EdgeBackPolicy {
         case let .refresh(action):
             action()
             EdgeBackRoot.exitArmedUntil = Date().addingTimeInterval(EdgeBackPolicy.exitWindow)
+            EdgeBackRoot.exitArmedTouch = EdgeBackTouchCounter.count
         case .exit:
             EdgeBackRoot.exitArmedUntil = nil
             // Back to the home screen, as Android's Back leaves the app.
@@ -328,6 +384,7 @@ struct EdgeBackInstaller: UIViewRepresentable {
         )
         window.addGestureRecognizer(pan)
         window.addGestureRecognizer(SwipeTapGuard())
+        EdgeBackTouchCounter.install(on: window)
         objc_setAssociatedObject(window, &key, back, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     }
 
@@ -421,6 +478,8 @@ private final class EdgeBackPan: UIPanGestureRecognizer, UIGestureRecognizerDele
         super.init(target: nil, action: nil)
         delegate = self
         maximumNumberOfTouches = 1
+        // A tap that starts in the strip gets its touch-up at once, not after Back gives up.
+        delaysTouchesEnded = false
         addTarget(self, action: #selector(changed))
     }
 
@@ -469,7 +528,7 @@ private final class EdgeBackPan: UIPanGestureRecognizer, UIGestureRecognizerDele
         }
         if start != nil { return true }
         let position = touch.location(in: host)
-        guard direction(at: position) != nil, canStart(position) else { return false }
+        guard direction(at: position) != nil else { return false }
         start = position
         startTouch = touch
         return true
@@ -480,14 +539,20 @@ private final class EdgeBackPan: UIPanGestureRecognizer, UIGestureRecognizerDele
         let movement = translation(in: host)
         let sample = movement == .zero ? velocity(in: host) : movement
         guard EdgeBackPolicy.isInward(dx: sample.x, dy: sample.y, direction: direction) else { return false }
+        // What Back does is worked out only once the finger really swipes: on touch-down it
+        // cost taps that start in the strip, and it ran before the touch was counted (the
+        // double-swipe exit needs the count).
+        guard canStart(start) else { return false }
         inward = direction
         return true
     }
 
     func gestureRecognizer(_ gesture: UIGestureRecognizer,
                            shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-        guard let host = view, let otherView = other.view else { return false }
-        return otherView.isDescendant(of: host)
+        guard let host = view, let otherView = other.view, otherView.isDescendant(of: host) else { return false }
+        // Only drags wait for Back (scrolling, paging, the system's Back, the app's pans).
+        // Taps must not, or a tap on a button inside the strip is lost.
+        return other is UIPanGestureRecognizer
     }
 }
 
@@ -895,6 +960,13 @@ extension Gesture where Value == DragGesture.Value {
 /// A short message at the bottom of the window, like Android's toast.
 @MainActor enum EdgeBackToast {
     private static weak var current: UIView?
+
+    /// Takes the message away at once (the thing it announced no longer holds).
+    static func dismiss() {
+        guard let label = current else { return }
+        current = nil
+        UIView.animate(withDuration: 0.15, animations: { label.alpha = 0 }) { _ in label.removeFromSuperview() }
+    }
 
     static func show(_ text: String, in window: UIWindow, for duration: TimeInterval) {
         current?.removeFromSuperview()
