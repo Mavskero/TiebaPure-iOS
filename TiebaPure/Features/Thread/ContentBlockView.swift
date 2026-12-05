@@ -1513,7 +1513,14 @@ struct InlineContentText: UIViewRepresentable {
         let size = min(style.emoticonSize, font.lineHeight)
         let baselineY = font.descender + max((font.lineHeight - size) / 2, 0)
         attachment.bounds = CGRect(x: 0, y: baselineY, width: size, height: size)
-        return NSAttributedString(attachment: attachment)
+        // The attachment character must carry the run's font and paragraph
+        // style. A bare attachment string has neither, and TextKit then lays
+        // out the whole paragraph without its line spacing and with a shorter
+        // line height: every line of a reply ending in an emoticon sat one
+        // font size apart, so the characters of adjacent lines touched.
+        let result = NSMutableAttributedString(attachment: attachment)
+        result.addAttributes(attributes, range: NSRange(location: 0, length: result.length))
+        return result
     }
 
     private var legacyPrefixParts: [PrefixPart] {

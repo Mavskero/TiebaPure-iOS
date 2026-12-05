@@ -81,3 +81,45 @@ final class TallImageLayoutTests: XCTestCase {
         XCTAssertTrue(InlineImageLayoutPolicy.isTall(image))
     }
 }
+
+@MainActor
+final class InlineContentLineSpacingTests: XCTestCase {
+    func testEmoticonKeepsTheParagraphLineSpacing() {
+        // A reply ending in an emoticon used to lose the paragraph's line
+        // spacing and line height, so adjacent lines touched.
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 60, height: 60)).image { context in
+            UIColor.orange.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 60, height: 60))
+        }
+        let text = "确实，同样都是看看对方做出一堆主流难以理解的操作，结果却能轻松写意的通关"
+        func lineOrigins(_ blocks: [ContentBlock]) -> [CGFloat] {
+            var content = InlineContentText(blocks: blocks, style: .reply)
+            content.emoticonImageProvider = { _ in image }
+            let view = InlineContentTextView()
+            let size = view.fittingSize(
+                width: 280,
+                attributedText: content.attributedString(),
+                maximumNumberOfLines: 0,
+                lineBreakMode: .byWordWrapping
+            )
+            view.frame = CGRect(origin: .zero, size: size)
+            view.layoutIfNeeded()
+            let layoutManager = view.layoutManager
+            layoutManager.ensureLayout(for: view.textContainer)
+            var origins: [CGFloat] = []
+            layoutManager.enumerateLineFragments(
+                forGlyphRange: NSRange(location: 0, length: layoutManager.numberOfGlyphs)
+            ) { rect, _, _, _, _ in
+                origins.append(rect.minY)
+            }
+            return origins
+        }
+        let plain = lineOrigins([.text(text)])
+        let withEmoticon = lineOrigins([.text(text), .emoticon(code: "滑稽")])
+        XCTAssertGreaterThan(plain.count, 1)
+        XCTAssertEqual(withEmoticon.count, plain.count)
+        for (lhs, rhs) in zip(withEmoticon, plain) {
+            XCTAssertEqual(lhs, rhs, accuracy: 0.5)
+        }
+    }
+}
