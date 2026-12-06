@@ -157,6 +157,7 @@ struct UserRelationshipsView: View {
                     .interactiveNavigationPopStateSync {
                         self.selectedUser = nil
                     }
+                    .readerSplitListColumnInsets()
             }
         }
         .task {

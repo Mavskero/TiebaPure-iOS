@@ -51,6 +51,10 @@ private struct ReaderSplitListColumnKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+private struct IgnoresTrailingInsetInListColumnKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 extension EnvironmentValues {
     var readerSplitOpenThread: ReaderSplitOpenThreadAction? {
         get { self[ReaderSplitOpenThreadKey.self] }
@@ -60,6 +64,32 @@ extension EnvironmentValues {
     var isReaderSplitListColumn: Bool {
         get { self[ReaderSplitListColumnKey.self] }
         set { self[ReaderSplitListColumnKey.self] = newValue }
+    }
+
+    var ignoresTrailingInsetInListColumn: Bool {
+        get { self[IgnoresTrailingInsetInListColumnKey.self] }
+        set { self[IgnoresTrailingInsetInListColumnKey.self] = newValue }
+    }
+}
+
+private struct ReaderSplitListColumnInsetsModifier: ViewModifier {
+    @Environment(\.ignoresTrailingInsetInListColumn) private var ignoresTrailing
+
+    func body(content: Content) -> some View {
+        content.ignoresSafeArea(.container, edges: ignoresTrailing ? .trailing : [])
+    }
+}
+
+extension View {
+    /// In the Duo split list column, neither the root list nor pushed
+    /// destinations reach the screen's trailing edge (where the floating tab
+    /// bar / status strip sits), yet `NavigationStack` still forwards that
+    /// trailing safe-area inset to every pushed page. Stripping it on every
+    /// page in the list column prevents an empty trailing strip beside the
+    /// fold divider while leaving the detail column and single-column layouts
+    /// untouched.
+    func readerSplitListColumnInsets() -> some View {
+        modifier(ReaderSplitListColumnInsetsModifier())
     }
 }
 
@@ -128,12 +158,14 @@ struct ReaderSplitLayout<Route: Hashable, ListColumn: View, DetailRoot: View>: V
     }
 
     var body: some View {
-        if horizontalSizeClass == .regular, DuoDevice.isDuoHardware {
+        if DuoDevice.isDuoHardware {
             GeometryReader { geometry in
+                let isSplit = horizontalSizeClass == .regular
                 duoNavigation(
+                    isSplit: isSplit,
                     plan: DuoLayoutPolicy.plan(
                         size: geometry.size,
-                        fold: DuoLayoutPolicy.fold(in: geometry)
+                        fold: isSplit ? DuoLayoutPolicy.fold(in: geometry) : nil
                     )
                 )
             }
@@ -179,20 +211,23 @@ struct ReaderSplitLayout<Route: Hashable, ListColumn: View, DetailRoot: View>: V
         }
     }
 
-    /// iPhone Duo inner screen. `NavigationSplitView` still collapses to a
-    /// single stack on an iPhone, so the two columns are laid out directly
-    /// and their boundary follows the fold.
-    private func duoNavigation(plan: DuoSplitPlan) -> some View {
-        // One layout for every posture keeps both stacks (and the open
-        // thread's loaded state) alive when the device folds or unfolds.
+    /// iPhone Duo layout. `NavigationSplitView` collapses to a single stack on
+    /// an iPhone, so the two columns are laid out directly and their boundary
+    /// follows the fold. Keeping `duoListColumn` as the unconditional first
+    /// child preserves its `NavigationStack` identity (and every pushed page's
+    /// loaded state and scroll position) across outer screen, portrait, and
+    /// landscape split transitions.
+    private func duoNavigation(isSplit: Bool, plan: DuoSplitPlan) -> some View {
         DuoSplitColumnsLayout(plan: plan) {
-            duoListColumn
-            duoFoldSeparator(plan: plan)
-            detailStack
+            duoListColumn(isSplit: isSplit)
+            if isSplit {
+                duoFoldSeparator(plan: plan)
+                detailStack
+            }
         }
     }
 
-    private var duoListColumn: some View {
+    private func duoListColumn(isSplit: Bool) -> some View {
         NavigationStack(path: $navigationPath) {
             listColumn()
                 // The stack inherits the trailing inset of the whole tab
@@ -200,12 +235,14 @@ struct ReaderSplitLayout<Route: Hashable, ListColumn: View, DetailRoot: View>: V
                 // when the column ends at the fold, which would leave a
                 // blank band beside the list. The container around the
                 // columns already keeps clear of the real inset.
-                .ignoresSafeArea(.container, edges: .trailing)
+                .readerSplitListColumnInsets()
         }
-        .environment(\.isReaderSplitListColumn, true)
+        .ignoresSafeArea(.container, edges: isSplit ? .trailing : [])
+        .environment(\.ignoresTrailingInsetInListColumn, isSplit)
+        .environment(\.isReaderSplitListColumn, isSplit)
         .environment(
             \.readerSplitOpenThread,
-            ReaderSplitOpenThreadAction(open: resolvedOpenThread)
+            isSplit ? ReaderSplitOpenThreadAction(open: resolvedOpenThread) : compactOpenThreadAction
         )
     }
 

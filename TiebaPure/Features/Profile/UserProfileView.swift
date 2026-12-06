@@ -133,6 +133,7 @@ struct UserProfileView: View {
                 .interactiveNavigationPopStateSync {
                     self.selectedThread = nil
                 }
+                .readerSplitListColumnInsets()
             }
         }
         .navigationDestination(isPresented: forumIsActive) {
@@ -141,6 +142,7 @@ struct UserProfileView: View {
                     .interactiveNavigationPopStateSync {
                         self.selectedForum = nil
                     }
+                    .readerSplitListColumnInsets()
             }
         }
         .navigationDestination(isPresented: relationshipIsActive) {
@@ -153,6 +155,7 @@ struct UserProfileView: View {
                 .interactiveNavigationPopStateSync {
                     self.selectedRelationshipKind = nil
                 }
+                .readerSplitListColumnInsets()
             }
         }
         .task {

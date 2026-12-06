@@ -228,6 +228,7 @@ extension TiebaAPI {
             body: multipart.body,
             contentType: multipart.contentType,
             headers: ["X-BD-DATA-TYPE": "protobuf"],
+            allowsTransientRetry: true,
             as: Tiebapure_Profile_UserProfileResponse.self
         )
         try TiebaResponseValidator.validate(
@@ -262,6 +263,7 @@ extension TiebaAPI {
             body: multipart.body,
             contentType: multipart.contentType,
             headers: ["X-BD-DATA-TYPE": "protobuf"],
+            allowsTransientRetry: true,
             as: Tiebapure_Profile_UserThreadsResponse.self
         )
         try TiebaResponseValidator.validate(

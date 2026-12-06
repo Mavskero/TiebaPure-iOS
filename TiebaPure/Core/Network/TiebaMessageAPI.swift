@@ -297,6 +297,7 @@ extension TiebaAPI {
                 "cuid": requestBuilder.miniCUID
             ],
             signingSecret: "tiebaclient!!!",
+            allowsTransientRetry: true,
             as: MessageListResponseDTO.self
         )
         try TiebaResponseValidator.validate(code: response.errorCode, message: response.errorMessage)
@@ -317,6 +318,7 @@ extension TiebaHTTPClient {
         fields: [String: String],
         headers: [String: String] = [:],
         signingSecret: String,
+        allowsTransientRetry: Bool = false,
         as type: T.Type
     ) async throws -> T {
         var request = URLRequest(url: endpoint.url)
@@ -334,9 +336,9 @@ extension TiebaHTTPClient {
             .joined(separator: "&")
             .data(using: .utf8)
 
-        let (data, response) = try await BoundedURLSession(session: session).data(
-            for: request,
-            maximumBytes: maximumResponseBytes
+        let (data, response) = try await performDataRequest(
+            request,
+            allowsTransientRetry: allowsTransientRetry
         )
         guard let http = response as? HTTPURLResponse else { throw TiebaHTTPError.invalidResponse }
         guard (200..<300).contains(http.statusCode) else {

@@ -237,6 +237,7 @@ struct ForumHubView: View {
             applyForumFollowChange(change)
         }
         .onDisappear {
+            guard navigationPath.isEmpty else { return }
             loadTask?.cancel()
             requestGeneration += 1
             isLoadingFollowed = false
@@ -253,6 +254,7 @@ struct ForumHubView: View {
                         openUser(user, sourceThreadID: nil)
                     }
                 )
+                .readerSplitListColumnInsets()
             case let .thread(threadRoute):
                 ThreadDetailView(
                     account: account,
@@ -270,6 +272,7 @@ struct ForumHubView: View {
                     openForumInParent: openForum
                 )
                 .id(threadRoute)
+                .readerSplitListColumnInsets()
             case let .search(searchRoute):
                 SearchResultsView(
                     account: account,
@@ -289,6 +292,7 @@ struct ForumHubView: View {
                         openUser(user, sourceThreadID: nil)
                     }
                 )
+                .readerSplitListColumnInsets()
             case let .user(user, sourceThreadID):
                 UserProfileView(
                     account: account,
@@ -300,6 +304,7 @@ struct ForumHubView: View {
                     openThreadInParent: openThreadFromForum,
                     openForumInParent: openForum
                 )
+                .readerSplitListColumnInsets()
             }
         }
     }

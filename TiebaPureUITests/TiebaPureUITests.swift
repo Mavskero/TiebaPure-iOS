@@ -5771,6 +5771,57 @@ final class TiebaPureUITests: XCTestCase {
         )
     }
 
+    func testDuoLandscapeForumThreadsFillsLeftColumnWithoutTrailingGap() throws {
+        let app = launchApp(account: "loggedIn")
+
+        let placeholder = app.descendants(matching: .any)["split-detail-placeholder"]
+        guard placeholder.waitForExistence(timeout: 5) else {
+            throw XCTSkip("当前设备未启用双栏阅读布局。")
+        }
+
+        rootTab("进吧", in: app).tap()
+        let forumRow = app.buttons["forum-hub-forum-row"].firstMatch
+        XCTAssertTrue(forumRow.waitForExistence(timeout: 8))
+        forumRow.tap()
+
+        let scrollView = app.scrollViews["forum-threads-scroll-view"]
+        XCTAssertTrue(scrollView.waitForExistence(timeout: 8))
+        let threadRow = app.descendants(matching: .any)
+            .matching(identifier: "thread-row")
+            .firstMatch
+        XCTAssertTrue(threadRow.waitForExistence(timeout: 8))
+
+        let openArea = app.descendants(matching: .any)
+            .matching(identifier: "thread-open-area")
+            .firstMatch
+        XCTAssertTrue(openArea.waitForExistence(timeout: 8))
+        openArea.tap()
+
+        let detailFavoriteButton = app.buttons["thread-favorite-button"]
+        XCTAssertTrue(detailFavoriteButton.waitForExistence(timeout: 8))
+
+        // Pushed forum list must span the full leading column width rather than
+        // reserving an extra 84pt trailing inset beside the split divider.
+        XCTAssertEqual(
+            threadRow.frame.width,
+            scrollView.frame.width,
+            accuracy: 6,
+            "内屏横屏左栏帖子列表行宽应占满左栏（scroll=\(scrollView.frame.width), row=\(threadRow.frame.width)）"
+        )
+        let moreMenu = app.buttons["forum-more-menu"]
+        XCTAssertTrue(moreMenu.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(
+            moreMenu.frame.maxX,
+            scrollView.frame.maxX - 48,
+            "内屏横屏左栏顶部工具栏不应再被右侧 84pt 安全区挤回左侧（scrollMaxX=\(scrollView.frame.maxX), menuMaxX=\(moreMenu.frame.maxX)）"
+        )
+        XCTAssertGreaterThan(
+            detailFavoriteButton.frame.midX,
+            scrollView.frame.maxX,
+            "帖子详情应保持在右侧分栏中"
+        )
+    }
+
     private func launchApp(
         scenario: String = "success",
         account: String? = nil,

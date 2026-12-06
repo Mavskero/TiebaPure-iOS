@@ -33,6 +33,7 @@ struct ForumThreadsView: View {
     @State private var activeRequestKey: ForumThreadsRequestKey?
     @State private var loadTask: Task<[ThreadSummary], Error>?
     @State private var forumMembership: ForumMembership?
+    @State private var loadedMembershipSession: AccountSessionIdentity?
     @State private var isUpdatingForumFollow = false
     @State private var forumActionError: String?
     @State private var socialGeneration = 0
@@ -78,6 +79,7 @@ struct ForumThreadsView: View {
                     .interactiveNavigationPopStateSync {
                         self.activeSearch = nil
                     }
+                    .readerSplitListColumnInsets()
             }
         }
         .navigationDestination(isPresented: threadIsActive) {
@@ -90,6 +92,7 @@ struct ForumThreadsView: View {
                 .interactiveNavigationPopStateSync {
                     self.activeThread = nil
                 }
+                .readerSplitListColumnInsets()
             }
         }
         .navigationDestination(isPresented: userIsActive) {
@@ -97,7 +100,8 @@ struct ForumThreadsView: View {
                 UserProfileView(account: account, user: selectedUser)
                     .interactiveNavigationPopStateSync {
                         self.selectedUser = nil
-                }
+                    }
+                    .readerSplitListColumnInsets()
             }
         }
         .fullScreenCover(
@@ -119,6 +123,19 @@ struct ForumThreadsView: View {
             await reload()
         }
         .task(id: account?.sessionIdentity) {
+            guard let session = account?.sessionIdentity else {
+                forumMembership = nil
+                loadedMembershipSession = nil
+                isUpdatingForumFollow = false
+                return
+            }
+            guard ForumMembershipLoadPolicy.shouldLoad(
+                accountSession: session,
+                loadedSession: loadedMembershipSession,
+                hasMembership: forumMembership != nil
+            ) else {
+                return
+            }
             await loadForumMembership()
         }
         .onChange(of: account?.sessionIdentity) { _ in
@@ -144,6 +161,7 @@ struct ForumThreadsView: View {
             pendingSubmissionRouteID = nil
             cancelSocialRequests()
             forumMembership = nil
+            loadedMembershipSession = nil
             forumActionError = nil
             Task { await reload() }
         }
@@ -861,6 +879,7 @@ struct ForumThreadsView: View {
                 forum: forum
             ) ?? membership.isFollowed
             forumMembership = ForumMembership(forumID: membership.forumID, isFollowed: followed)
+            loadedMembershipSession = requestedSession
             var resolvedForum = forum
             resolvedForum.id = membership.forumID
             environment.socialRelationshipState.seedForumFollow(
@@ -950,6 +969,21 @@ struct ForumThreadsView: View {
     private func blockCurrentForum() {
         blocklistStore.addForum(id: forum.id, named: forum.name)
         dismiss()
+    }
+}
+
+enum ForumMembershipLoadPolicy {
+    /// Returning from a pushed thread in single-column mode re-runs
+    /// `.task(id:)` on `ForumThreadsView`. Once membership has been fetched
+    /// for the active account session, skip redundant network fetches (live
+    /// follow mutations already arrive via `forumFollowDidChange`).
+    static func shouldLoad(
+        accountSession: AccountSessionIdentity?,
+        loadedSession: AccountSessionIdentity?,
+        hasMembership: Bool
+    ) -> Bool {
+        guard let accountSession else { return false }
+        return hasMembership == false || loadedSession != accountSession
     }
 }
 

@@ -463,6 +463,43 @@ final class ContentSubmissionCoordinatorTests: XCTestCase {
         try await second.value
     }
 
+    func testThreadFavoriteMutationRevisionTracksPendingAndCompletedWrites() async throws {
+        let coordinator = ContentSubmissionCoordinator(
+            api: SubmissionAPISpy(delayNanoseconds: 0)
+        )
+        let account = makeAccount()
+        let otherAccount = makeAccount(uid: "84")
+        let session = account.sessionIdentity
+        let otherSession = otherAccount.sessionIdentity
+
+        XCTAssertEqual(coordinator.threadFavoriteMutationRevision(for: session), 0)
+        XCTAssertFalse(coordinator.hasPendingThreadFavoriteWrites(for: session))
+
+        // Unrelated account writes must not mark thread favorites dirty.
+        try await coordinator.performAccountWrite(account: account, target: .profile) {}
+        XCTAssertEqual(coordinator.threadFavoriteMutationRevision(for: session), 0)
+
+        let write = ControlledAccountWriteSpy()
+        let mutation = Task {
+            try await coordinator.performAccountWrite(
+                account: account,
+                target: .threadFavorite(1_001)
+            ) {
+                try await write.run()
+            }
+        }
+        await write.waitForFirstWrite()
+        XCTAssertTrue(coordinator.hasPendingThreadFavoriteWrites(for: session))
+        XCTAssertFalse(coordinator.hasPendingThreadFavoriteWrites(for: otherSession))
+
+        await write.releaseFirstWrite()
+        try await mutation.value
+
+        XCTAssertFalse(coordinator.hasPendingThreadFavoriteWrites(for: session))
+        XCTAssertEqual(coordinator.threadFavoriteMutationRevision(for: session), 1)
+        XCTAssertEqual(coordinator.threadFavoriteMutationRevision(for: otherSession), 0)
+    }
+
     func testAccountInvalidationBlocksOnlyMatchingAccountUntilReleased() async throws {
         let api = SubmissionAPISpy(delayNanoseconds: 0)
         let coordinator = ContentSubmissionCoordinator(api: api)

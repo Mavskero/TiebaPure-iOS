@@ -501,6 +501,7 @@ extension TiebaAPI {
                 fields: fields,
                 headers: headers,
                 signingSecret: "tiebaclient!!!",
+                allowsTransientRetry: true,
                 as: FollowedUsersResponseDTO.self
             )
             try TiebaResponseValidator.validate(code: response.errorCode, message: response.errorMessage)
@@ -516,6 +517,7 @@ extension TiebaAPI {
                 fields: fields,
                 headers: headers,
                 signingSecret: "tiebaclient!!!",
+                allowsTransientRetry: true,
                 as: FollowersResponseDTO.self
             )
             try TiebaResponseValidator.validate(code: response.errorCode, message: response.errorMessage)
@@ -539,6 +541,7 @@ extension TiebaAPI {
             fields: fields,
             headers: ["User-Agent": "tieba/\(TiebaClientVersion.v22.rawValue)"],
             signingSecret: "tiebaclient!!!",
+            allowsTransientRetry: true,
             as: ForumMembershipResponseDTO.self
         )
         try TiebaResponseValidator.validate(code: response.errorCode, message: response.errorMessage)
@@ -590,6 +593,7 @@ extension TiebaAPI {
                 .init(name: "ie", value: "utf-8")
             ],
             headers: ["User-Agent": "TiebaPure"],
+            allowsTransientRetry: true,
             as: ForumIDResponseDTO.self
         )
         try TiebaResponseValidator.validate(code: response.code, message: response.message)

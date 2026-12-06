@@ -108,6 +108,7 @@ struct SearchResultsView: View {
                 .interactiveNavigationPopStateSync {
                     self.activeThread = nil
                 }
+                .readerSplitListColumnInsets()
             }
         }
         .navigationDestination(isPresented: forumIsActive) {
@@ -116,6 +117,7 @@ struct SearchResultsView: View {
                     .interactiveNavigationPopStateSync {
                         self.activeForum = nil
                     }
+                    .readerSplitListColumnInsets()
             }
         }
         .navigationDestination(isPresented: userIsActive) {
@@ -124,6 +126,7 @@ struct SearchResultsView: View {
                     .interactiveNavigationPopStateSync {
                         self.selectedUser = nil
                     }
+                    .readerSplitListColumnInsets()
             }
         }
         .task {

@@ -1,4 +1,5 @@
 import CoreGraphics
+import UIKit
 import XCTest
 @testable import TiebaPure
 
@@ -93,5 +94,34 @@ final class EdgeBackTriggerTests: XCTestCase {
         XCTAssertFalse(EdgeBackPolicy.completes(distance: 100, speed: 0, width: 900, trigger: 120))
         XCTAssertTrue(EdgeBackPolicy.completes(distance: 120, speed: 0, width: 900, trigger: 120))
         XCTAssertTrue(EdgeBackPolicy.armed(distance: 40, width: 900, trigger: 40))
+    }
+
+    @MainActor
+    func testEdgeBackDoesNotFallThroughToRefreshWhileNavigationStackIsTransitioning() {
+        let previousGoHome = EdgeBackRoot.goHome
+        let previousRefresh = EdgeBackRoot.refreshHome
+        defer {
+            EdgeBackRoot.goHome = previousGoHome
+            EdgeBackRoot.refreshHome = previousRefresh
+        }
+        EdgeBackRoot.goHome = nil
+        EdgeBackRoot.refreshHome = {}
+
+        let rootVC = UIViewController()
+        let childVC = UIViewController()
+        let nav = UINavigationController(rootViewController: rootVC)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.rootViewController = nav
+        window.makeKeyAndVisible()
+        nav.pushViewController(childVC, animated: false)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+
+        // Start an animated pop so nav.transitionCoordinator is active.
+        nav.popViewController(animated: true)
+        if nav.transitionCoordinator != nil {
+            let step = EdgeBackStep.resolve(in: window, at: CGPoint(x: 10, y: 200))
+            XCTAssertNil(step, "导航栈正在切换过渡时，边缘返回不应穿透触发首页刷新")
+        }
+        window.isHidden = true
     }
 }

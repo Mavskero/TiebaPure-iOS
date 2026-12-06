@@ -255,8 +255,10 @@ final class EdgeBackTouchCounter: UIGestureRecognizer, UIGestureRecognizerDelega
         if let closable = top as? EdgeBackClosable { return .close(closable) }
 
         let stacks = visibleStacks(in: top)
-        // A stack in the middle of a write keeps the whole screen where it is.
-        guard stacks.contains(where: EdgeBackSuspension.contains) == false else { return nil }
+        // A stack in the middle of a write or push/pop transition keeps the
+        // whole screen where it is instead of falling through to root refresh.
+        guard stacks.contains(where: EdgeBackSuspension.contains) == false,
+              stacks.contains(where: { $0.transitionCoordinator != nil }) == false else { return nil }
         let poppable = stacks.filter(canPop)
         // The column the finger is in first; otherwise the rightmost (the
         // open thread in the two-column layout).

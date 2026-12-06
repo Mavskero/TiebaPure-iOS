@@ -209,6 +209,7 @@ extension TiebaAPI {
                 clientVersion: TiebaClientVersion.v12.rawValue
             ),
             signingSecret: "tiebaclient!!!",
+            allowsTransientRetry: true,
             as: ThreadStoreListResponseDTO.self
         )
         try TiebaResponseValidator.validate(

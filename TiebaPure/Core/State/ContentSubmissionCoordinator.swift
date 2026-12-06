@@ -55,6 +55,7 @@ final class ContentSubmissionCoordinator {
     private let allowsSubmission: @MainActor (ContentSubmissionKind) -> Bool
     private var operations: [OperationKey: Operation] = [:]
     private var accountWrites: [AccountWriteKey: AccountWrite] = [:]
+    private var threadFavoriteMutationRevisions: [AccountSessionIdentity: Int] = [:]
     private var globalInvalidationCount = 0
     private var accountInvalidationCounts: [String: Int] = [:]
 
@@ -158,6 +159,16 @@ final class ContentSubmissionCoordinator {
         }
     }
 
+    func threadFavoriteMutationRevision(for session: AccountSessionIdentity) -> Int {
+        threadFavoriteMutationRevisions[session] ?? 0
+    }
+
+    func hasPendingThreadFavoriteWrites(for session: AccountSessionIdentity) -> Bool {
+        accountWrites.keys.contains { key in
+            key.session == session && key.target.isThreadFavorite
+        }
+    }
+
     /// Read screens wait for outstanding favorite writes before asking the
     /// service for an authoritative list. This closes the leave-and-reenter
     /// race without cancelling a write that may already have reached Baidu.
@@ -237,6 +248,9 @@ final class ContentSubmissionCoordinator {
     private func finishAccountWrite(id: UUID, for key: AccountWriteKey) {
         guard accountWrites[key]?.id == id else { return }
         accountWrites[key] = nil
+        if key.target.isThreadFavorite {
+            threadFavoriteMutationRevisions[key.session, default: 0] &+= 1
+        }
     }
 
     private func canSubmit(accountID: String) -> Bool {

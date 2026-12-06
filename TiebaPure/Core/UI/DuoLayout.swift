@@ -50,8 +50,14 @@ enum DuoLayoutPolicy {
     private static let foldAspect: CGFloat = 2
 
     /// Portrait shows one column, like a regular iPhone.
-    static func usesSingleColumn(size: CGSize) -> Bool {
-        size.height > size.width
+    /// Non-positive sizes (e.g. a transient zero-size layout pass) preserve
+    /// `fallback` instead of flipping a single-column stack into split mode.
+    static func usesSingleColumn(size: CGSize, fallback: Bool? = nil) -> Bool {
+        guard size.width.isFinite, size.height.isFinite,
+              size.width > 0, size.height > 0 else {
+            return fallback ?? false
+        }
+        return size.height > size.width
     }
 
     /// The vertical fold band within `bounds`, if `frame` is one.
@@ -112,6 +118,10 @@ struct DuoSplitColumnsLayout: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        if subviews.count == 1 {
+            place(subviews[0], bounds)
+            return
+        }
         guard subviews.count == 3 else { return }
         let list = subviews[0], separator = subviews[1], detail = subviews[2]
         let listWidth = min(max(plan.listWidth, 0), bounds.width)
@@ -139,17 +149,38 @@ struct DuoSplitColumnsLayout: Layout {
 /// inner screen's regular size class would give it.
 private struct DuoPortraitSingleColumnModifier: ViewModifier {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var lastUsesSingleColumn: Bool?
 
     func body(content: Content) -> some View {
         if DuoDevice.isDuoHardware {
             GeometryReader { geometry in
-                content.environment(
-                    \.horizontalSizeClass,
-                    DuoLayoutPolicy.usesSingleColumn(size: geometry.size) ? .compact : horizontalSizeClass
+                let usesSingleColumn = DuoLayoutPolicy.usesSingleColumn(
+                    size: geometry.size,
+                    fallback: lastUsesSingleColumn
                 )
+                content
+                    .environment(
+                        \.horizontalSizeClass,
+                        usesSingleColumn ? .compact : horizontalSizeClass
+                    )
+                    .onAppear {
+                        recordOrientationIfMeasured(geometry.size)
+                    }
+                    .onChange(of: geometry.size) { newSize in
+                        recordOrientationIfMeasured(newSize)
+                    }
             }
         } else {
             content
+        }
+    }
+
+    private func recordOrientationIfMeasured(_ size: CGSize) {
+        guard size.width.isFinite, size.height.isFinite,
+              size.width > 0, size.height > 0 else { return }
+        let singleColumn = size.height > size.width
+        if lastUsesSingleColumn != singleColumn {
+            lastUsesSingleColumn = singleColumn
         }
     }
 }

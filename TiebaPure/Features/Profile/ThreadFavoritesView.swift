@@ -24,6 +24,7 @@ struct ThreadFavoritesView: View {
     @State private var removalTasks: [UUID: Task<Void, Never>] = [:]
     @State private var removalOperations = ThreadFavoritesRemovalOperationState()
     @State private var pendingRemoteRemovalThreadIDs = Set<Int64>()
+    @State private var observedFavoriteMutationRevision = 0
     @State private var navigationSourceLifecycle = NavigationSourceLifecycleState()
 
     init(
@@ -43,13 +44,26 @@ struct ThreadFavoritesView: View {
             .onAppear {
                 navigationSourceLifecycle.didAppear()
                 libraryStore.reload()
-                // Collecting happens on the thread screen, so coming back here
-                // has to re-read the list instead of trusting what it had.
-                guard let account, loader.didLoad else { return }
+                // Only re-read the remote collection when a favorite write is
+                // pending or completed since our last load; returning from
+                // reading a thread without changing its collection state keeps
+                // the loaded list intact.
+                guard let account else { return }
+                let session = account.sessionIdentity
+                let coordinator = environment.contentSubmissionCoordinator
+                guard ThreadFavoritesReappearReloadPolicy.shouldReload(
+                    didLoad: loader.didLoad,
+                    hasPendingWrites: coordinator.hasPendingThreadFavoriteWrites(for: session),
+                    currentMutationRevision: coordinator.threadFavoriteMutationRevision(for: session),
+                    observedMutationRevision: observedFavoriteMutationRevision
+                ) else {
+                    return
+                }
                 Task { await reloadAfterPendingFavoriteWrites(account: account) }
             }
             .compatibleOnChange(of: account?.sessionIdentity) { _, _ in
                 cancelRemovalPresentation()
+                observedFavoriteMutationRevision = 0
                 loader.reset()
                 guard let account else { return }
                 Task { await reloadAfterPendingFavoriteWrites(account: account) }
@@ -446,13 +460,17 @@ struct ThreadFavoritesView: View {
 
     private func reloadAfterPendingFavoriteWrites(account: Account) async {
         let session = account.sessionIdentity
-        await environment.contentSubmissionCoordinator.waitForThreadFavoriteWrites(
-            account: account
-        )
+        let coordinator = environment.contentSubmissionCoordinator
+        await coordinator.waitForThreadFavoriteWrites(account: account)
         guard Task.isCancelled == false,
               self.account?.sessionIdentity == session else { return }
+        let revisionBeforeReload = coordinator.threadFavoriteMutationRevision(for: session)
         await loader.reload(account: account, api: environment.api)
-        guard self.account?.sessionIdentity == session else { return }
+        guard Task.isCancelled == false,
+              self.account?.sessionIdentity == session else { return }
+        if loader.errorMessage == nil {
+            observedFavoriteMutationRevision = revisionBeforeReload
+        }
         loader.remove(threadIDs: pendingRemoteRemovalThreadIDs)
     }
 
@@ -512,13 +530,20 @@ struct ThreadFavoritesView: View {
 
             if let failure {
                 removalError = ReaderErrorMessage.message(for: failure)
+                let revisionBeforeReload = coordinator.threadFavoriteMutationRevision(for: submittedSession)
                 await loader.reload(account: account, api: api)
                 guard removalIsCurrent(operation: operation, session: submittedSession) else {
                     return
                 }
+                observedFavoriteMutationRevision = revisionBeforeReload
                 // Another independent batch may still be in flight while the
                 // authoritative reload completes. Keep those rows optimistic.
                 loader.remove(threadIDs: pendingRemoteRemovalThreadIDs)
+            } else if pendingRemoteRemovalThreadIDs.isEmpty,
+                      coordinator.hasPendingThreadFavoriteWrites(for: submittedSession) == false {
+                observedFavoriteMutationRevision = coordinator.threadFavoriteMutationRevision(
+                    for: submittedSession
+                )
             }
             removalOperations.finish(operation)
             removalTasks[operation.id] = nil
@@ -549,6 +574,18 @@ struct ThreadFavoritesView: View {
         if isEditing, visibleFavorites.isEmpty {
             editMode?.wrappedValue = .inactive
         }
+    }
+}
+
+enum ThreadFavoritesReappearReloadPolicy {
+    static func shouldReload(
+        didLoad: Bool,
+        hasPendingWrites: Bool,
+        currentMutationRevision: Int,
+        observedMutationRevision: Int
+    ) -> Bool {
+        guard didLoad else { return false }
+        return hasPendingWrites || currentMutationRevision != observedMutationRevision
     }
 }
 

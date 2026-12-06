@@ -75,6 +75,7 @@ struct TiebaAPI {
             fields: fields,
             headers: headers,
             signingSecret: "tiebaclient!!!",
+            allowsTransientRetry: true,
             as: LoginResponseDTO.self
         )
     }
@@ -102,6 +103,7 @@ struct TiebaAPI {
             fields: fields,
             headers: headers,
             signingSecret: "tiebaclient!!!",
+            allowsTransientRetry: true,
             as: InitNicknameResponseDTO.self
         )
     }
@@ -114,6 +116,7 @@ struct TiebaAPI {
                 "Cookie": cookies.minimalCookieHeader,
                 "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1"
             ],
+            allowsTransientRetry: true,
             as: WebMyInfoResponseDTO.self
         )
     }
@@ -349,6 +352,7 @@ extension TiebaAPI {
                 "X-BD-DATA-TYPE": "protobuf",
                 "Cookie": "ka=open"
             ],
+            allowsTransientRetry: true,
             as: Tieba_PersonalizedResponse.self
         )
 
@@ -370,6 +374,7 @@ extension TiebaAPI {
                 "_client_version": "11.10.8.6"
             ],
             headers: ["User-Agent": "bdtb for Android 11.10.8.6"],
+            allowsTransientRetry: true,
             as: FollowedForumsDTO.self
         )
 
@@ -447,6 +452,7 @@ extension TiebaAPI {
             .frsPage,
             body: multipart.body,
             contentType: multipart.contentType,
+            allowsTransientRetry: true,
             as: Tieba_FrsPage_FrsPageResponse.self
         )
         try validateTiebaError(response.error)
@@ -497,6 +503,7 @@ extension TiebaAPI {
                 "cuid_galaxy2": cuid
             ],
             signingSecret: "tiebaclient!!!",
+            allowsTransientRetry: true,
             as: MiniForumPageDTO.self
         )
 
@@ -553,6 +560,7 @@ extension TiebaAPI {
             .pbPage,
             body: multipart.body,
             contentType: multipart.contentType,
+            allowsTransientRetry: true,
             as: Tieba_PbPage_PbPageResponse.self
         )
         try validateTiebaError(response.error)
@@ -592,6 +600,7 @@ extension TiebaAPI {
             .pbFloor,
             body: multipart.body,
             contentType: multipart.contentType,
+            allowsTransientRetry: true,
             as: Tieba_PbFloor_PbFloorResponse.self
         )
         try validateTiebaError(response.error)

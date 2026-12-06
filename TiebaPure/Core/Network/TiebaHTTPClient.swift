@@ -2,15 +2,56 @@ import Foundation
 import CryptoKit
 import SwiftProtobuf
 
+/// Bounded transport retry policy for idempotent read-only requests.
+///
+/// Most Tieba read APIs use HTTP POST, so URLSession never retries them
+/// automatically when iOS reclaims an idle keep-alive socket during background
+/// suspension (`URLError.networkConnectionLost`) or while radio/VPN interfaces
+/// finish waking up (`notConnectedToInternet`, `cannotConnectToHost`,
+/// `cannotFindHost`, `dnsLookupFailed`). Write/mutation requests must NEVER
+/// opt into this policy.
+struct TiebaHTTPReadRetryPolicy: Equatable, Sendable {
+    let connectionLostDelaysNanoseconds: [UInt64]
+    let connectivityRecoveryDelaysNanoseconds: [UInt64]
+
+    static let disabled = TiebaHTTPReadRetryPolicy(
+        connectionLostDelaysNanoseconds: [],
+        connectivityRecoveryDelaysNanoseconds: []
+    )
+
+    static let readOnly = TiebaHTTPReadRetryPolicy(
+        connectionLostDelaysNanoseconds: [200_000_000, 600_000_000],
+        connectivityRecoveryDelaysNanoseconds: [400_000_000, 800_000_000]
+    )
+
+    func retryDelayNanoseconds(for error: Error, failedAttempt: Int) -> UInt64? {
+        guard failedAttempt >= 1, let urlError = error as? URLError else { return nil }
+        let delays: [UInt64]
+        switch urlError.code {
+        case .networkConnectionLost:
+            delays = connectionLostDelaysNanoseconds
+        case .notConnectedToInternet, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed:
+            delays = connectivityRecoveryDelaysNanoseconds
+        default:
+            return nil
+        }
+        let index = failedAttempt - 1
+        guard delays.indices.contains(index) else { return nil }
+        return delays[index]
+    }
+}
+
 struct TiebaHTTPClient {
     static let maximumAPIResponseBytes = 16 * 1_024 * 1_024
     var session: URLSession
     var maximumResponseBytes = maximumAPIResponseBytes
+    var readRetryPolicy: TiebaHTTPReadRetryPolicy = .readOnly
 
     func getJSON<T: Decodable>(
         _ endpoint: TiebaEndpoint,
         queryItems: [URLQueryItem],
         headers: [String: String] = [:],
+        allowsTransientRetry: Bool = false,
         as type: T.Type
     ) async throws -> T {
         guard var components = URLComponents(url: endpoint.url, resolvingAgainstBaseURL: false) else {
@@ -41,9 +82,9 @@ struct TiebaHTTPClient {
         request.setValue(headers["User-Agent"] ?? "tieba/12.52.1.0 skin/default", forHTTPHeaderField: "User-Agent")
         headers.forEach { request.setValue($0.value, forHTTPHeaderField: $0.key) }
 
-        let (data, response) = try await BoundedURLSession(session: session).data(
-            for: request,
-            maximumBytes: maximumResponseBytes
+        let (data, response) = try await performDataRequest(
+            request,
+            allowsTransientRetry: allowsTransientRetry
         )
         try validate(response: response, data: data)
         return try JSONDecoder().decode(type, from: data)
@@ -54,13 +95,15 @@ struct TiebaHTTPClient {
         fields: [String: String],
         headers: [String: String] = [:],
         signingSecret: String? = nil,
+        allowsTransientRetry: Bool = false,
         as type: T.Type
     ) async throws -> T {
         let data = try await postFormData(
             endpoint,
             fields: fields,
             headers: headers,
-            signingSecret: signingSecret
+            signingSecret: signingSecret,
+            allowsTransientRetry: allowsTransientRetry
         )
         return try JSONDecoder().decode(type, from: data)
     }
@@ -69,7 +112,8 @@ struct TiebaHTTPClient {
         _ endpoint: TiebaEndpoint,
         fields: [String: String],
         headers: [String: String] = [:],
-        signingSecret: String? = nil
+        signingSecret: String? = nil,
+        allowsTransientRetry: Bool = false
     ) async throws -> Data {
         var request = URLRequest(url: endpoint.url)
         var requestFields = fields
@@ -88,9 +132,9 @@ struct TiebaHTTPClient {
             .joined(separator: "&")
             .data(using: .utf8)
 
-        let (data, response) = try await BoundedURLSession(session: session).data(
-            for: request,
-            maximumBytes: maximumResponseBytes
+        let (data, response) = try await performDataRequest(
+            request,
+            allowsTransientRetry: allowsTransientRetry
         )
         try validate(response: response, data: data)
         return data
@@ -101,6 +145,7 @@ struct TiebaHTTPClient {
         body: Data,
         contentType: String,
         headers: [String: String] = [:],
+        allowsTransientRetry: Bool = false,
         as type: Response.Type
     ) async throws -> Response {
         var request = URLRequest(url: endpoint.url)
@@ -110,9 +155,9 @@ struct TiebaHTTPClient {
         headers.forEach { request.setValue($0.value, forHTTPHeaderField: $0.key) }
         request.httpBody = body
 
-        let (data, response) = try await BoundedURLSession(session: session).data(
-            for: request,
-            maximumBytes: maximumResponseBytes
+        let (data, response) = try await performDataRequest(
+            request,
+            allowsTransientRetry: allowsTransientRetry
         )
         try validate(response: response, data: data)
         return try Response(serializedBytes: data)
@@ -122,7 +167,8 @@ struct TiebaHTTPClient {
         _ endpoint: TiebaEndpoint,
         body: Data,
         contentType: String,
-        headers: [String: String] = [:]
+        headers: [String: String] = [:],
+        allowsTransientRetry: Bool = false
     ) async throws -> Data {
         var request = URLRequest(url: endpoint.url)
         request.httpMethod = "POST"
@@ -131,12 +177,39 @@ struct TiebaHTTPClient {
         headers.forEach { request.setValue($0.value, forHTTPHeaderField: $0.key) }
         request.httpBody = body
 
-        let (data, response) = try await BoundedURLSession(session: session).data(
-            for: request,
-            maximumBytes: maximumResponseBytes
+        let (data, response) = try await performDataRequest(
+            request,
+            allowsTransientRetry: allowsTransientRetry
         )
         try validate(response: response, data: data)
         return data
+    }
+
+    func performDataRequest(
+        _ request: URLRequest,
+        allowsTransientRetry: Bool
+    ) async throws -> (Data, URLResponse) {
+        let policy = allowsTransientRetry ? readRetryPolicy : .disabled
+        let boundedSession = BoundedURLSession(session: session)
+        var attempt = 0
+        while true {
+            attempt += 1
+            do {
+                return try await boundedSession.data(
+                    for: request,
+                    maximumBytes: maximumResponseBytes
+                )
+            } catch {
+                guard Task.isCancelled == false,
+                      let delay = policy.retryDelayNanoseconds(for: error, failedAttempt: attempt) else {
+                    throw error
+                }
+                if delay > 0 {
+                    try await Task.sleep(nanoseconds: delay)
+                }
+                try Task.checkCancellation()
+            }
+        }
     }
 
     private func validate(response: URLResponse, data: Data) throws {

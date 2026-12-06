@@ -3109,8 +3109,8 @@ final class TiebaPureSmokeTests: XCTestCase {
         )
     }
 
-    func testHomeOpenRefreshPolicyRefreshesWhenLoadedAppBecomesActive() {
-        XCTAssertTrue(HomeOpenRefreshPolicy.shouldRefreshOnScenePhaseChange(
+    func testHomeOpenRefreshPolicyDoesNotAutoRefreshWhenReturningFromBackground() {
+        XCTAssertFalse(HomeOpenRefreshPolicy.shouldRefreshOnScenePhaseChange(
             from: .background,
             to: .active,
             didLoad: true
@@ -3134,6 +3134,179 @@ final class TiebaPureSmokeTests: XCTestCase {
             from: .background,
             to: .active,
             didLoad: false
+        ))
+    }
+
+    func testForumMembershipLoadPolicySkipsRedundantReloadsOnSingleScreenReturn() {
+        let accountA = Account(
+            uid: "100",
+            name: "userA",
+            displayName: "用户A",
+            portrait: "p",
+            bduss: "bduss-a",
+            stoken: "stoken-a",
+            tbs: "tbs-a"
+        ).sessionIdentity
+        let accountB = Account(
+            uid: "200",
+            name: "userB",
+            displayName: "用户B",
+            portrait: "p",
+            bduss: "bduss-b",
+            stoken: "stoken-b",
+            tbs: "tbs-b"
+        ).sessionIdentity
+
+        XCTAssertFalse(ForumMembershipLoadPolicy.shouldLoad(
+            accountSession: nil,
+            loadedSession: nil,
+            hasMembership: false
+        ))
+        XCTAssertTrue(ForumMembershipLoadPolicy.shouldLoad(
+            accountSession: accountA,
+            loadedSession: nil,
+            hasMembership: false
+        ))
+        XCTAssertFalse(ForumMembershipLoadPolicy.shouldLoad(
+            accountSession: accountA,
+            loadedSession: accountA,
+            hasMembership: true
+        ))
+        XCTAssertTrue(ForumMembershipLoadPolicy.shouldLoad(
+            accountSession: accountA,
+            loadedSession: accountA,
+            hasMembership: false
+        ))
+        XCTAssertTrue(ForumMembershipLoadPolicy.shouldLoad(
+            accountSession: accountB,
+            loadedSession: accountA,
+            hasMembership: true
+        ))
+    }
+
+    func testThreadFavoritesReappearReloadPolicyOnlyReloadsWhenFavoritesChanged() {
+        XCTAssertFalse(ThreadFavoritesReappearReloadPolicy.shouldReload(
+            didLoad: false,
+            hasPendingWrites: true,
+            currentMutationRevision: 2,
+            observedMutationRevision: 0
+        ))
+        XCTAssertFalse(ThreadFavoritesReappearReloadPolicy.shouldReload(
+            didLoad: true,
+            hasPendingWrites: false,
+            currentMutationRevision: 3,
+            observedMutationRevision: 3
+        ))
+        XCTAssertTrue(ThreadFavoritesReappearReloadPolicy.shouldReload(
+            didLoad: true,
+            hasPendingWrites: true,
+            currentMutationRevision: 3,
+            observedMutationRevision: 3
+        ))
+        XCTAssertTrue(ThreadFavoritesReappearReloadPolicy.shouldReload(
+            didLoad: true,
+            hasPendingWrites: false,
+            currentMutationRevision: 4,
+            observedMutationRevision: 3
+        ))
+    }
+
+    func testHTTPReadRetryPolicyRetriesTransientDisconnectsOnlyForReads() async throws {
+        final class RetryStubURLProtocol: URLProtocol {
+            nonisolated(unsafe) static var results: [Result<(Int, Data), Error>] = []
+            nonisolated(unsafe) static var requestCount = 0
+
+            override class func canInit(with request: URLRequest) -> Bool { true }
+            override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+            override func startLoading() {
+                Self.requestCount += 1
+                let next = Self.results.isEmpty
+                    ? .failure(URLError(.unknown))
+                    : Self.results.removeFirst()
+                switch next {
+                case let .failure(error):
+                    client?.urlProtocol(self, didFailWithError: error)
+                case let .success((statusCode, data)):
+                    let response = HTTPURLResponse(
+                        url: request.url!,
+                        statusCode: statusCode,
+                        httpVersion: "HTTP/1.1",
+                        headerFields: ["Content-Type": "application/json"]
+                    )!
+                    client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                    client?.urlProtocol(self, didLoad: data)
+                    client?.urlProtocolDidFinishLoading(self)
+                }
+            }
+
+            override func stopLoading() {}
+        }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [RetryStubURLProtocol.self]
+        let fastPolicy = TiebaHTTPReadRetryPolicy(
+            connectionLostDelaysNanoseconds: [1_000_000, 1_000_000],
+            connectivityRecoveryDelaysNanoseconds: [1_000_000, 1_000_000]
+        )
+        let client = TiebaHTTPClient(
+            session: URLSession(configuration: config),
+            readRetryPolicy: fastPolicy
+        )
+
+        // Read POST recovers automatically after stale socket (-1005) and brief wake-up disconnect (-1009).
+        RetryStubURLProtocol.requestCount = 0
+        RetryStubURLProtocol.results = [
+            .failure(URLError(.networkConnectionLost)),
+            .failure(URLError(.notConnectedToInternet)),
+            .success((200, Data("{\"ok\":true}".utf8)))
+        ]
+        let readData = try await client.postFormData(
+            .followedForums,
+            fields: ["k": "v"],
+            allowsTransientRetry: true
+        )
+        XCTAssertEqual(String(data: readData, encoding: .utf8), "{\"ok\":true}")
+        XCTAssertEqual(RetryStubURLProtocol.requestCount, 3)
+
+        // Default / write POST never retries even on networkConnectionLost.
+        RetryStubURLProtocol.requestCount = 0
+        RetryStubURLProtocol.results = [
+            .failure(URLError(.networkConnectionLost)),
+            .success((200, Data("{\"ok\":true}".utf8)))
+        ]
+        do {
+            _ = try await client.postFormData(.agreePost, fields: ["k": "v"])
+            XCTFail("写请求不应在断连后自动重试")
+        } catch let error as URLError {
+            XCTAssertEqual(error.code, .networkConnectionLost)
+        }
+        XCTAssertEqual(RetryStubURLProtocol.requestCount, 1)
+
+        // Timed out or HTTP 500 errors are not retried even for reads.
+        XCTAssertNil(TiebaHTTPReadRetryPolicy.readOnly.retryDelayNanoseconds(
+            for: URLError(.timedOut),
+            failedAttempt: 1
+        ))
+        XCTAssertNil(TiebaHTTPReadRetryPolicy.readOnly.retryDelayNanoseconds(
+            for: URLError(.cancelled),
+            failedAttempt: 1
+        ))
+        XCTAssertNil(TiebaHTTPReadRetryPolicy.readOnly.retryDelayNanoseconds(
+            for: TiebaHTTPError.badStatus(code: 500, body: Data()),
+            failedAttempt: 1
+        ))
+        XCTAssertNotNil(TiebaHTTPReadRetryPolicy.readOnly.retryDelayNanoseconds(
+            for: URLError(.networkConnectionLost),
+            failedAttempt: 1
+        ))
+        XCTAssertNotNil(TiebaHTTPReadRetryPolicy.readOnly.retryDelayNanoseconds(
+            for: URLError(.notConnectedToInternet),
+            failedAttempt: 2
+        ))
+        XCTAssertNil(TiebaHTTPReadRetryPolicy.readOnly.retryDelayNanoseconds(
+            for: URLError(.notConnectedToInternet),
+            failedAttempt: 3
         ))
     }
 

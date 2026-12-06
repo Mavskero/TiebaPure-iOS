@@ -4,7 +4,6 @@ import UIKit
 struct HomeView: View {
     @EnvironmentObject private var environment: AppEnvironment
     @EnvironmentObject private var contentSubmissionSettingsStore: ContentSubmissionSettingsStore
-    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.readingPreferences) private var readingPreferences
     let account: Account?
@@ -20,7 +19,6 @@ struct HomeView: View {
     @State private var errorMessage: String?
     @State private var navigationPath: [HomeNavigationRoute] = []
     @State private var programmaticRefreshToken = 0
-    @State private var lastScenePhase: ScenePhase = .inactive
     @State private var scrollToTopRequest = 0
     @State private var requestGeneration = 0
     @State private var loadTask: Task<[ThreadSummary], Error>?
@@ -121,6 +119,7 @@ struct HomeView: View {
                     .interactiveNavigationPopStateSync {
                         self.activeSearch = nil
                     }
+                    .readerSplitListColumnInsets()
             }
         }
         .navigationDestination(for: HomeNavigationRoute.self) { route in
@@ -142,6 +141,7 @@ struct HomeView: View {
                 .interactiveNavigationPopStateSync {
                     removeNavigationRouteIfCurrent(route)
                 }
+                .readerSplitListColumnInsets()
             case let .forum(id, name, displayName, avatarURL):
                 ForumThreadsView(
                     account: account,
@@ -163,6 +163,7 @@ struct HomeView: View {
                 .interactiveNavigationPopStateSync {
                     removeNavigationRouteIfCurrent(route)
                 }
+                .readerSplitListColumnInsets()
             case let .user(user, sourceThreadID):
                 UserProfileView(
                     account: account,
@@ -177,6 +178,7 @@ struct HomeView: View {
                 .interactiveNavigationPopStateSync {
                     removeNavigationRouteIfCurrent(route)
                 }
+                .readerSplitListColumnInsets()
             }
         }
         .interactiveNavigationPopRevealSource()
@@ -203,19 +205,11 @@ struct HomeView: View {
         .onChange(of: blocklistStore.entries) { _ in
             threads.removeAll { TiebaContentFilter.shouldKeep(thread: $0) == false }
         }
-        .onChange(of: scenePhase) { newPhase in
-            let previousPhase = lastScenePhase
-            lastScenePhase = newPhase
-            guard HomeOpenRefreshPolicy.shouldRefreshOnScenePhaseChange(
-                from: previousPhase,
-                to: newPhase,
-                didLoad: didLoad
-            ) else {
-                return
-            }
-            Task { await reload() }
-        }
         .onDisappear {
+            // Navigating to a thread, forum, user, or search in single-column
+            // mode covers the feed temporarily; keep any in-flight load alive
+            // so returning does not leave pagination or initial load aborted.
+            guard navigationPath.isEmpty, activeSearch == nil else { return }
             loadTask?.cancel()
             requestGeneration += 1
             isLoading = false
@@ -715,12 +709,16 @@ enum HomeRefreshAnimationPolicy {
 }
 
 enum HomeOpenRefreshPolicy {
+    /// Returning from the background keeps the loaded feed in place instead of
+    /// firing an automatic reload (which also raced waking network connections
+    /// after long background suspension). Users refresh explicitly by pulling
+    /// down or reselecting the Home tab.
     static func shouldRefreshOnScenePhaseChange(
         from previousPhase: ScenePhase,
         to newPhase: ScenePhase,
         didLoad: Bool
     ) -> Bool {
-        didLoad && previousPhase == .background && newPhase == .active
+        false
     }
 }
 

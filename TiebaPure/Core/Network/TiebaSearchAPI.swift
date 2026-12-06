@@ -48,6 +48,7 @@ extension TiebaAPI {
                 "User-Agent": "tieba/12.52.1.0 skin/default",
                 "Referer": referer
             ],
+            allowsTransientRetry: true,
             as: SearchThreadResponseDTO.self
         )
 
@@ -84,6 +85,7 @@ extension TiebaAPI {
                 "User-Agent": "bdtb for Android 8.0.8.0",
                 "Referer": "https://tieba.baidu.com/mo/q/hybrid/search?keyword=\(reference.tiebaRefererQueryEscaped)"
             ],
+            allowsTransientRetry: true,
             as: SearchUserResponseDTO.self
         )
         try TiebaResponseValidator.validate(

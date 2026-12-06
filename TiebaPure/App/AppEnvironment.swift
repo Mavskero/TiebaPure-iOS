@@ -15,6 +15,7 @@ final class AppEnvironment: ObservableObject {
     let contentSubmissionCoordinator: ContentSubmissionCoordinator
     let forumSignSettingsStore: ForumSignSettingsStore
     let forumSignCoordinator: ForumSignCoordinator
+    let resetNetworkConnections: @MainActor () -> Void
 
     init(
         accountStore: AccountStore,
@@ -28,7 +29,8 @@ final class AppEnvironment: ObservableObject {
         contentSubmissionSettingsStore: ContentSubmissionSettingsStore? = nil,
         contentSubmissionCoordinator: ContentSubmissionCoordinator? = nil,
         forumSignSettingsStore: ForumSignSettingsStore? = nil,
-        forumSignCoordinator: ForumSignCoordinator? = nil
+        forumSignCoordinator: ForumSignCoordinator? = nil,
+        resetNetworkConnections: @escaping @MainActor () -> Void = {}
     ) {
         let resolvedExpirationMonitor: SessionExpirationMonitor
         let resolvedAPI: any TiebaAPIService
@@ -71,6 +73,7 @@ final class AppEnvironment: ObservableObject {
         self.forumSignSettingsStore = resolvedSignSettings
         self.forumSignCoordinator = forumSignCoordinator
             ?? ForumSignCoordinator(api: resolvedAPI, settings: resolvedSignSettings)
+        self.resetNetworkConnections = resetNetworkConnections
     }
 
     static func live() -> AppEnvironment {
@@ -212,11 +215,12 @@ final class AppEnvironment: ObservableObject {
         configuration.timeoutIntervalForRequest = 30
         configuration.timeoutIntervalForResource = 60
         let sessionExpirationMonitor = SessionExpirationMonitor()
+        let apiSession = SecureRemoteURLSession.make(
+            configuration: configuration,
+            redirectScope: .baiduHTTPS
+        )
         let api = SessionMonitoringTiebaAPI(
-            base: TiebaAPI(client: TiebaHTTPClient(session: SecureRemoteURLSession.make(
-                configuration: configuration,
-                redirectScope: .baiduHTTPS
-            ))),
+            base: TiebaAPI(client: TiebaHTTPClient(session: apiSession)),
             monitor: sessionExpirationMonitor
         )
         let contentSubmissionSettingsStore = ContentSubmissionSettingsStore()
@@ -269,7 +273,13 @@ final class AppEnvironment: ObservableObject {
             contentSubmissionSettingsStore: contentSubmissionSettingsStore,
             contentSubmissionCoordinator: contentSubmissionCoordinator,
             forumSignSettingsStore: forumSignSettingsStore,
-            forumSignCoordinator: forumSignCoordinator
+            forumSignCoordinator: forumSignCoordinator,
+            resetNetworkConnections: {
+                // Evict idle sockets reclaimed during background suspension so
+                // the next user request starts on a fresh TCP/TLS connection
+                // instead of hitting URLError.networkConnectionLost.
+                apiSession.reset {}
+            }
         )
     }
 

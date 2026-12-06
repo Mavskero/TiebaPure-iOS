@@ -35,6 +35,12 @@ struct RootView: View {
         .onChange(of: scenePhase) { newPhase in
             let previousPhase = lastScenePhase
             lastScenePhase = newPhase
+            // Flush stale idle connections as soon as the app leaves the
+            // background (covering both .background -> .inactive -> .active
+            // and direct .background -> .active transitions).
+            if previousPhase == .background, newPhase != .background {
+                environment.resetNetworkConnections()
+            }
             // "First open of the day" also covers returning from the
             // background: the store's own per-day stamp keeps it to one run.
             guard previousPhase == .background, newPhase == .active else { return }
