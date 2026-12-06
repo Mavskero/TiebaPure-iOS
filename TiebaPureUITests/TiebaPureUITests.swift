@@ -5772,7 +5772,7 @@ final class TiebaPureUITests: XCTestCase {
     }
 
     func testDuoLandscapeForumThreadsFillsLeftColumnWithoutTrailingGap() throws {
-        let app = launchApp(account: "loggedIn")
+        let app = launchApp(account: "loggedIn", disableAnimations: false)
 
         // Only runs on iPhone Duo landscape (regular width, phone idiom):
         // on Duo, no split detail placeholder is shown before tapping a thread.
@@ -5793,6 +5793,36 @@ final class TiebaPureUITests: XCTestCase {
         XCTAssertFalse(
             app.buttons["split-detail-close-button"].exists,
             "内屏未点开帖子时不应显示右侧关闭按钮"
+        )
+
+        // Open and close a thread directly from Home first, verifying Home's
+        // feed column contracts into split width and restores full width cleanly.
+        let unsplitHomeWidth = homeScroll.frame.width
+        let homeOpenArea = app.descendants(matching: .any)
+            .matching(identifier: "thread-open-area")
+            .firstMatch
+        XCTAssertTrue(homeOpenArea.waitForExistence(timeout: 8))
+        homeOpenArea.tap()
+
+        let homeDetailFavorite = app.buttons["thread-favorite-button"]
+        XCTAssertTrue(homeDetailFavorite.waitForExistence(timeout: 8))
+        let homeCloseButton = app.buttons["split-detail-close-button"]
+        XCTAssertTrue(homeCloseButton.waitForExistence(timeout: 5))
+        XCTAssertLessThan(
+            homeScroll.frame.width,
+            unsplitHomeWidth - 200,
+            "首页点开帖子后左栏应收缩至分栏宽度（unsplit=\(unsplitHomeWidth), split=\(homeScroll.frame.width)）"
+        )
+        homeCloseButton.tap()
+        XCTAssertTrue(
+            homeDetailFavorite.waitForNonExistence(timeout: 5),
+            "首页关闭帖子后右侧详情应消失"
+        )
+        XCTAssertEqual(
+            homeScroll.frame.width,
+            unsplitHomeWidth,
+            accuracy: 6,
+            "首页关闭帖子后列表应恢复全宽（expected=\(unsplitHomeWidth), actual=\(homeScroll.frame.width)）"
         )
 
         rootTab("进吧", in: app).tap()

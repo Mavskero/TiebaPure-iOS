@@ -255,9 +255,11 @@ enum SplitTapAnchor {
     private static weak var selectedMarker: UIView?
     private static var windowY: CGFloat = 0
     private static var wasAtTop = false
+    private static var restoreGeneration = 0
 
     static func capture(_ view: UIView?) {
         guard let view, view.window != nil else { return }
+        restoreGeneration &+= 1
         marker = view
         windowY = view.convert(CGPoint.zero, to: nil).y
         if let scroll = verticalScrollView(around: view) {
@@ -276,13 +278,24 @@ enum SplitTapAnchor {
         capture(view)
     }
 
-    /// The list settles over a few layout passes after narrowing or widening;
-    /// re-check briefly so the anchor row stays put without a jump.
+    /// The list settles over a few layout passes while contracting or expanding;
+    /// re-check through the end of the 0.34s transition so the anchor row stays
+    /// put without a jump.
     static func restoreSoon() {
         guard marker != nil else { return }
-        DispatchQueue.main.async { restore() }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { restore() }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+        let generation = restoreGeneration
+        DispatchQueue.main.async {
+            guard restoreGeneration == generation else { return }
+            restore()
+        }
+        for delay in [0.08, 0.22] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                guard restoreGeneration == generation else { return }
+                restore()
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.38) {
+            guard restoreGeneration == generation else { return }
             restore()
             marker = nil
             wasAtTop = false

@@ -148,8 +148,8 @@ struct ReaderSplitDetailPlaceholder: View {
 ///
 /// On iPhone Duo inner screen (landscape), the detail pane stays collapsed
 /// until a thread or split search is actually opened — matching HupuX — and
-/// slides in/out from the trailing edge while the list column snaps to its
-/// target width with a brief fade to prevent text reflow jitter.
+/// slides in/out from the trailing edge while the list column smoothly
+/// contracts and expands on the same curve.
 struct ReaderSplitLayout<
     Route: Hashable,
     ListColumn: View,
@@ -160,6 +160,8 @@ struct ReaderSplitLayout<
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var lastIsSplit: Bool?
+    @State private var stripsTrailingInset = false
+    @State private var trailingInsetGeneration = 0
 
     let account: Account?
     let tab: RootTab?
@@ -296,46 +298,54 @@ struct ReaderSplitLayout<
             )
             : nil
 
-        return duoListColumn(isSplit: isSplit, isDetailOpen: isDetailOpen)
+        return duoListColumn(
+            isSplit: isSplit,
+            isDetailOpen: isDetailOpen,
+            stripsTrailingInset: isSplit && stripsTrailingInset
+        )
             .frame(
                 width: listWidth,
                 height: containerSize.height,
                 alignment: .topLeading
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            // Snap the list column directly to its target width (no per-frame
-            // text reflow/shrinking while the pane slides) and soften the jump
-            // with a short opacity dip — matching HupuX.
-            .animation(nil, value: isDetailOpen)
-            .modifier(DuoSplitListFadeModifier(
-                trigger: isDetailOpen,
-                isAnimated: animatesDetailToggle
-                    && reduceMotion == false
-                    && disablesAnimations == false
-            ))
             .overlay(alignment: .trailing) {
                 if isDetailOpen {
-                    duoDetailOverlay(plan: plan, gap: gap)
+                    duoDetailOverlay(
+                        plan: plan,
+                        gap: gap,
+                        deferDelay: animatesDetailToggle && disablesAnimations == false
+                            ? (reduceMotion ? 0.22 : 0.36)
+                            : 0
+                    )
                         .frame(width: detailPaneWidth, height: containerSize.height)
                         .background(TiebaPureTheme.ColorToken.readerGroupedBackground)
                         .transition(.move(edge: .trailing))
                 }
             }
+            .clipped()
+            .background(TiebaPureTheme.ColorToken.readerGroupedBackground.ignoresSafeArea())
             .animation(splitAnimation, value: isDetailOpen)
             .onAppear {
                 lastIsSplit = isSplit
+                stripsTrailingInset = isDetailOpen
                 syncEdgeBackDetailCloser(isDetailOpen: isDetailOpen)
             }
             .onChange(of: isSplit) { newValue in
                 lastIsSplit = newValue
-                syncEdgeBackDetailCloser(
-                    isDetailOpen: DuoLayoutPolicy.showsDetailPane(
-                        isSplit: newValue,
-                        hasDetail: hasDetail
-                    )
+                let nextOpen = DuoLayoutPolicy.showsDetailPane(
+                    isSplit: newValue,
+                    hasDetail: hasDetail
                 )
+                trailingInsetGeneration &+= 1
+                stripsTrailingInset = nextOpen
+                syncEdgeBackDetailCloser(isDetailOpen: nextOpen)
             }
             .onChange(of: isDetailOpen) { newValue in
+                syncTrailingInset(
+                    isDetailOpen: newValue,
+                    animated: lastIsSplit == isSplit && disablesAnimations == false
+                )
                 syncEdgeBackDetailCloser(isDetailOpen: newValue)
                 SplitTapAnchor.restoreSoon()
             }
@@ -344,6 +354,36 @@ struct ReaderSplitLayout<
                     DuoSplitEdgeBackCoordinator.setDetailCloser(nil, for: tab)
                 }
             }
+    }
+
+    private func syncTrailingInset(isDetailOpen: Bool, animated: Bool) {
+        trailingInsetGeneration &+= 1
+        guard animated else {
+            stripsTrailingInset = isDetailOpen
+            return
+        }
+        let generation = trailingInsetGeneration
+        if isDetailOpen {
+            // Delay stripping the trailing inset by one beat until the column
+            // has started contracting below full width; turning it on at t=0
+            // while still at 867pt briefly expands ScrollView into the 84pt
+            // rail and shifts centered 680pt cards ~40pt right before shrinking.
+            let delay = reduceMotion ? 0.03 : 0.06
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                guard trailingInsetGeneration == generation else { return }
+                stripsTrailingInset = true
+            }
+            return
+        }
+        // Keep the trailing inset stripped while the left column expands past
+        // narrow split width so it never crushes by 84pt at t=0, then restore
+        // it as the column approaches full width so centered cards glide
+        // monotonically to their resting position without overshooting right.
+        let delay = reduceMotion ? 0.09 : 0.16
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            guard trailingInsetGeneration == generation else { return }
+            stripsTrailingInset = false
+        }
     }
 
     private func duoListPath(isSplit: Bool) -> Binding<[Route]> {
@@ -361,19 +401,22 @@ struct ReaderSplitLayout<
         )
     }
 
-    private func duoListColumn(isSplit: Bool, isDetailOpen: Bool) -> some View {
+    private func duoListColumn(
+        isSplit: Bool,
+        isDetailOpen: Bool,
+        stripsTrailingInset: Bool
+    ) -> some View {
         NavigationStack(path: duoListPath(isSplit: isSplit)) {
             listColumn()
                 // When the reading pane is open, the list column no longer
                 // touches the screen's right edge where the floating tab bar /
                 // status rail sits, yet NavigationStack still forwards that
-                // 84pt trailing inset into every page. Strip it only while
-                // `isDetailOpen` is true (matching HupuX) so unsplit lists keep
-                // clear of the right rail and split lists avoid a blank band.
+                // 84pt trailing inset into every page. Strip it inside the
+                // stack (matching HupuX) so unsplit lists keep clear of the
+                // right rail without expanding the outer stack frame on open.
                 .readerSplitListColumnInsets()
         }
-        .ignoresSafeArea(.container, edges: isDetailOpen ? .trailing : [])
-        .environment(\.ignoresTrailingInsetInListColumn, isDetailOpen)
+        .environment(\.ignoresTrailingInsetInListColumn, stripsTrailingInset)
         .environment(\.isReaderSplitListColumn, isSplit)
         .environment(\.isSplitDetailOpen, isDetailOpen)
         .environment(
@@ -386,12 +429,18 @@ struct ReaderSplitLayout<
         )
     }
 
-    private func duoDetailOverlay(plan: DuoSplitPlan, gap: CGFloat) -> some View {
+    private func duoDetailOverlay(
+        plan: DuoSplitPlan,
+        gap: CGFloat,
+        deferDelay: Double
+    ) -> some View {
         HStack(spacing: 0) {
             duoFoldSeparator(plan: plan)
                 .frame(width: max(gap, 1 / max(displayScale, 1)))
-            duoDetailStack
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            DuoDeferredDetailShell(delay: deferDelay) {
+                duoDetailStack
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
@@ -536,23 +585,36 @@ private enum DuoDetailRootIdentity: Hashable {
     case external
 }
 
-/// Softens the list column's instant width switch when the Duo reading pane
-/// opens or closes, matching HupuX's `keyframeAnimator` fade.
-private struct DuoSplitListFadeModifier: ViewModifier {
-    let trigger: Bool
-    let isAnimated: Bool
+/// Defers mounting the detail `NavigationStack` until the reading pane's
+/// slide-in animation finishes (matching HupuX's `DeferredFirstFrame`),
+/// keeping the main thread free so the left column contracts smoothly without
+/// stalling halfway. Switching threads while already open renders immediately.
+private struct DuoDeferredDetailShell<Content: View>: View {
+    let delay: Double
+    @ViewBuilder let content: () -> Content
+    @State private var isReady: Bool
 
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if #available(iOS 17.0, *) {
-            content.keyframeAnimator(initialValue: 1.0, trigger: trigger) { view, opacity in
-                view.opacity(isAnimated ? opacity : 1)
-            } keyframes: { _ in
-                LinearKeyframe(0.55, duration: 0.01)
-                CubicKeyframe(1.0, duration: 0.3)
+    init(delay: Double, @ViewBuilder content: @escaping () -> Content) {
+        self.delay = delay
+        self.content = content
+        _isReady = State(initialValue: delay <= 0)
+    }
+
+    var body: some View {
+        ZStack {
+            if isReady {
+                content()
+            } else {
+                TiebaPureTheme.ColorToken.readerGroupedBackground
+                    .ignoresSafeArea()
             }
-        } else {
-            content
+        }
+        .task {
+            guard isReady == false else { return }
+            await Task.yield()
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard Task.isCancelled == false else { return }
+            isReady = true
         }
     }
 }
