@@ -1079,6 +1079,9 @@ enum ForumSearchLaunchPolicy {
 
 struct ForumThreadRow: View {
     @Environment(\.isReaderSplitListColumn) private var isReaderSplitListColumn
+    @Environment(\.isSplitDetailOpen) private var isSplitDetailOpen
+    @Environment(\.readerSplitSelectedThreadID) private var readerSplitSelectedThreadID
+    @State private var tapAnchorBox = SplitTapAnchorMarker.Box()
 
     enum Presentation {
         case list
@@ -1207,6 +1210,7 @@ struct ForumThreadRow: View {
                                 guard ForumThreadTapPolicy.destination(for: .media) == .media else { return }
                                 onOpenMedia(item, allMedia, sourceFrame, sourceImage, sourceAnchor)
                             } else {
+                                captureSplitTapAnchorIfNeeded()
                                 onOpenThread?()
                             }
                         }
@@ -1218,7 +1222,12 @@ struct ForumThreadRow: View {
                     likes: thread.likeCount,
                     isLiked: thread.isLiked,
                     isLikeUpdating: isLikeUpdating,
-                    onCommentsTap: onOpenComments,
+                    onCommentsTap: onOpenComments.map { action in
+                        {
+                            captureSplitTapAnchorIfNeeded()
+                            action()
+                        }
+                    },
                     onLikesTap: onToggleLike,
                     commentsAccessibilityIdentifier: commentsAccessibilityIdentifier,
                     likesAccessibilityIdentifier: likesAccessibilityIdentifier
@@ -1226,6 +1235,57 @@ struct ForumThreadRow: View {
                     .padding(.top, TiebaPureTheme.Spacing.xxs)
             }
         }
+        .overlay {
+            if isSelectedInSplit {
+                Group {
+                    if presentation.cardRadius > 0 {
+                        RoundedRectangle(cornerRadius: presentation.cardRadius, style: .continuous)
+                            .fill(TiebaPureTheme.ColorToken.primaryAccent.opacity(0.06))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: presentation.cardRadius, style: .continuous)
+                                    .strokeBorder(
+                                        TiebaPureTheme.ColorToken.primaryAccent.opacity(0.65),
+                                        lineWidth: 1.5
+                                    )
+                            }
+                    } else {
+                        TiebaPureTheme.ColorToken.primaryAccent.opacity(0.06)
+                            .overlay(alignment: .leading) {
+                                Rectangle()
+                                    .fill(TiebaPureTheme.ColorToken.primaryAccent)
+                                    .frame(width: 3)
+                            }
+                    }
+                }
+                .allowsHitTesting(false)
+            }
+        }
+        .background(alignment: .topLeading) {
+            if DuoDevice.isDuoHardware, isReaderSplitListColumn {
+                SplitTapAnchorMarker(box: tapAnchorBox)
+                    .frame(width: 0, height: 0)
+                    .accessibilityHidden(true)
+            }
+        }
+        .onChange(of: isSelectedInSplit) { selected in
+            if selected, DuoDevice.isDuoHardware, isReaderSplitListColumn {
+                SplitTapAnchor.registerSelectedMarker(tapAnchorBox.view)
+            }
+        }
+        .onAppear {
+            if isSelectedInSplit, DuoDevice.isDuoHardware, isReaderSplitListColumn {
+                SplitTapAnchor.registerSelectedMarker(tapAnchorBox.view)
+            }
+        }
+    }
+
+    private var isSelectedInSplit: Bool {
+        isSplitDetailOpen && readerSplitSelectedThreadID == thread.id
+    }
+
+    private func captureSplitTapAnchorIfNeeded() {
+        guard DuoDevice.isDuoHardware, isReaderSplitListColumn else { return }
+        SplitTapAnchor.capture(tapAnchorBox.view)
     }
 
     @ViewBuilder
@@ -1306,6 +1366,7 @@ struct ForumThreadRow: View {
             .overlay {
                 Button {
                     guard ForumThreadTapPolicy.destination(for: .threadBody) == .thread else { return }
+                    captureSplitTapAnchorIfNeeded()
                     onOpenThread()
                 } label: {
                     Color.clear

@@ -25,6 +25,7 @@ struct ForumHubView: View {
     var body: some View {
         ReaderSplitLayout(
             account: account,
+            tab: .forums,
             navigationPath: $navigationPath,
             detailPath: $splitDetailPath,
             openThreadInDetail: { route in
@@ -406,6 +407,9 @@ struct ForumHubView: View {
     private func openForum(_ forum: Forum) {
         guard ForumHubTapPolicy.destination(for: .rowBackground) == .forum else { return }
         recentStore.save(forum)
+        if DuoDevice.isDuoHardware, horizontalSizeClass == .regular {
+            splitDetailPath = []
+        }
         navigationPath.append(.forum(ForumHubRoutePolicy.route(for: forum)))
     }
 

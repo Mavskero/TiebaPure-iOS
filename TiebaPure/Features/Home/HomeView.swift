@@ -32,8 +32,11 @@ struct HomeView: View {
     var body: some View {
         ReaderSplitLayout(
             account: account,
+            tab: .home,
             navigationPath: $navigationPath,
             detailPath: $splitDetailPath,
+            hasExternalDetail: activeSearch != nil,
+            closeExternalDetail: { activeSearch = nil },
             openThreadInDetail: { openThreadInSplitDetail($0) },
             openThreadInCompact: { openThreadInCompactStack($0) },
             listColumn: { feedColumn },
@@ -49,6 +52,14 @@ struct HomeView: View {
                                 }
                         }
                     }
+            },
+            duoExternalDetail: {
+                if let activeSearch {
+                    SearchResultsView(account: account, scope: .global, initialKeyword: activeSearch.keyword)
+                        .interactiveNavigationPopStateSync {
+                            self.activeSearch = nil
+                        }
+                }
             }
         )
         .toolbar(.visible, for: .tabBar)
@@ -103,6 +114,9 @@ struct HomeView: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
+                    if usesSplitDetailLayout {
+                        splitDetailPath = []
+                    }
                     activeSearch = SearchRoute(keyword: "")
                 } label: {
                     Image(systemName: "magnifyingglass")
@@ -297,6 +311,10 @@ struct HomeView: View {
 
     private func openForum(_ forum: Forum) {
         RecentForumStore.shared.save(forum)
+        if DuoDevice.isDuoHardware, usesSplitDetailLayout {
+            activeSearch = nil
+            splitDetailPath = []
+        }
         navigationPath = HomeNavigationPathPolicy.pushing(
             .fromForum(forum),
             onto: navigationPath

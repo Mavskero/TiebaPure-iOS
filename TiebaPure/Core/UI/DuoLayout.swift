@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// iPhone Duo support.
 ///
@@ -58,6 +59,28 @@ enum DuoLayoutPolicy {
             return fallback ?? false
         }
         return size.height > size.width
+    }
+
+    /// On the Duo inner screen, the right detail column stays collapsed until
+    /// a thread (or split search) is actually opened, letting the list fill
+    /// the full screen — matching HupuX's on-demand reading pane.
+    static func showsDetailPane(isSplit: Bool, hasDetail: Bool) -> Bool {
+        isSplit && hasDetail
+    }
+
+    /// Matches HupuX's split reading-pane curve (`TabLayout.splitAnimation`).
+    static func splitAnimation(
+        reduceMotion: Bool,
+        disablesAnimations: Bool = false
+    ) -> Animation? {
+        guard disablesAnimations == false else { return nil }
+        if reduceMotion {
+            return .easeInOut(duration: 0.2)
+        }
+        if #available(iOS 17.0, *) {
+            return .smooth(duration: 0.34)
+        }
+        return .easeInOut(duration: 0.34)
     }
 
     /// The vertical fold band within `bounds`, if `frame` is one.
@@ -188,5 +211,138 @@ private struct DuoPortraitSingleColumnModifier: ViewModifier {
 extension View {
     func duoPortraitSingleColumn() -> some View {
         modifier(DuoPortraitSingleColumnModifier())
+    }
+}
+
+/// Coordinates per-tab split detail close handlers with `EdgeBackRoot.closeDetail`
+/// so switching tabs never invokes a hidden tab's detail closer.
+@MainActor
+enum DuoSplitEdgeBackCoordinator {
+    private static var selectedTab: RootTab = .home
+    private static var detailClosers: [RootTab: () -> Void] = [:]
+
+    static func setSelectedTab(_ tab: RootTab) {
+        selectedTab = tab
+        syncEdgeBackRoot()
+    }
+
+    static func setDetailCloser(_ closer: (() -> Void)?, for tab: RootTab) {
+        if let closer {
+            detailClosers[tab] = closer
+        } else {
+            detailClosers.removeValue(forKey: tab)
+        }
+        syncEdgeBackRoot()
+    }
+
+    static func resetForTesting() {
+        selectedTab = .home
+        detailClosers.removeAll()
+        EdgeBackRoot.closeDetail = nil
+    }
+
+    private static func syncEdgeBackRoot() {
+        EdgeBackRoot.closeDetail = detailClosers[selectedTab]
+    }
+}
+
+/// Keeps the tapped (or currently selected) thread row at the same on-screen
+/// vertical position when opening or closing the Duo reading pane changes the
+/// list column's width (modeled after HupuX's `SplitTapAnchor`).
+@MainActor
+enum SplitTapAnchor {
+    private static weak var marker: UIView?
+    private static weak var selectedMarker: UIView?
+    private static var windowY: CGFloat = 0
+    private static var wasAtTop = false
+
+    static func capture(_ view: UIView?) {
+        guard let view, view.window != nil else { return }
+        marker = view
+        windowY = view.convert(CGPoint.zero, to: nil).y
+        if let scroll = verticalScrollView(around: view) {
+            wasAtTop = scroll.contentOffset.y <= -scroll.adjustedContentInset.top + 2
+        } else {
+            wasAtTop = false
+        }
+    }
+
+    static func registerSelectedMarker(_ view: UIView?) {
+        selectedMarker = view
+    }
+
+    static func captureSelectedIfNeeded() {
+        guard let view = selectedMarker, view.window != nil else { return }
+        capture(view)
+    }
+
+    /// The list settles over a few layout passes after narrowing or widening;
+    /// re-check briefly so the anchor row stays put without a jump.
+    static func restoreSoon() {
+        guard marker != nil else { return }
+        DispatchQueue.main.async { restore() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { restore() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            restore()
+            marker = nil
+            wasAtTop = false
+        }
+    }
+
+    private static func restore() {
+        guard let view = marker, view.window != nil,
+              let scroll = verticalScrollView(around: view) else { return }
+        let top = -scroll.adjustedContentInset.top
+        if wasAtTop {
+            if abs(scroll.contentOffset.y - top) > 1 {
+                var offset = scroll.contentOffset
+                offset.y = top
+                scroll.setContentOffset(offset, animated: false)
+            }
+            return
+        }
+        let delta = view.convert(CGPoint.zero, to: nil).y - windowY
+        guard abs(delta) > 1 else { return }
+        let bottom = max(
+            top,
+            scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
+        )
+        var offset = scroll.contentOffset
+        offset.y = min(max(offset.y + delta, top), bottom)
+        scroll.setContentOffset(offset, animated: false)
+    }
+
+    private static func verticalScrollView(around view: UIView) -> UIScrollView? {
+        var current = view.superview
+        while let candidate = current {
+            if let scroll = candidate as? UIScrollView,
+               scroll.contentSize.width <= scroll.bounds.width + 1 {
+                return scroll
+            }
+            current = candidate.superview
+        }
+        return nil
+    }
+}
+
+/// Lightweight zero-cost anchor installed inside rows on Duo inner screen so
+/// `SplitTapAnchor` can locate the row's enclosing `UIScrollView`.
+struct SplitTapAnchorMarker: UIViewRepresentable {
+    final class Box {
+        weak var view: UIView?
+    }
+
+    let box: Box
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        view.isAccessibilityElement = false
+        box.view = view
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        box.view = view
     }
 }

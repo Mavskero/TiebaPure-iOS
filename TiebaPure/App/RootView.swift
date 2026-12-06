@@ -321,6 +321,7 @@ private struct MainTabView: View {
     private func updateEdgeBackRoot() {
         // Another tab: a swipe after this is a new Back, never the second swipe of "再滑一次退出".
         EdgeBackRoot.disarmExit()
+        DuoSplitEdgeBackCoordinator.setSelectedTab(selectedTab)
         EdgeBackRoot.goHome = selectedTab == .home ? nil : { selectedTab = .home }
         EdgeBackRoot.refreshHome = { homeRefreshToken += 1 }
     }

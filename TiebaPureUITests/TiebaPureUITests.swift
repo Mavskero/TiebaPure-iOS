@@ -5774,10 +5774,26 @@ final class TiebaPureUITests: XCTestCase {
     func testDuoLandscapeForumThreadsFillsLeftColumnWithoutTrailingGap() throws {
         let app = launchApp(account: "loggedIn")
 
-        let placeholder = app.descendants(matching: .any)["split-detail-placeholder"]
-        guard placeholder.waitForExistence(timeout: 5) else {
-            throw XCTSkip("当前设备未启用双栏阅读布局。")
+        // Only runs on iPhone Duo landscape (regular width, phone idiom):
+        // on Duo, no split detail placeholder is shown before tapping a thread.
+        guard UIDevice.current.userInterfaceIdiom == .phone else {
+            throw XCTSkip("仅在 iPhone Duo 内屏横屏中运行。")
         }
+        let homeScroll = app.scrollViews["home-feed-scroll-view"]
+        XCTAssertTrue(homeScroll.waitForExistence(timeout: 8))
+        guard homeScroll.frame.width > 600 else {
+            throw XCTSkip("当前为单屏窄屏布局（width=\(homeScroll.frame.width)）。")
+        }
+
+        // Before tapping any thread, no right detail placeholder or close button exists.
+        XCTAssertFalse(
+            app.descendants(matching: .any)["split-detail-placeholder"].exists,
+            "内屏未点开帖子时不应显示右侧占位分栏"
+        )
+        XCTAssertFalse(
+            app.buttons["split-detail-close-button"].exists,
+            "内屏未点开帖子时不应显示右侧关闭按钮"
+        )
 
         rootTab("进吧", in: app).tap()
         let forumRow = app.buttons["forum-hub-forum-row"].firstMatch
@@ -5786,6 +5802,17 @@ final class TiebaPureUITests: XCTestCase {
 
         let scrollView = app.scrollViews["forum-threads-scroll-view"]
         XCTAssertTrue(scrollView.waitForExistence(timeout: 8))
+        let unsplitScrollWidth = scrollView.frame.width
+        XCTAssertGreaterThan(
+            unsplitScrollWidth,
+            600,
+            "未点开帖子时，贴吧列表应占满内屏全宽（width=\(unsplitScrollWidth)）"
+        )
+        XCTAssertFalse(
+            app.descendants(matching: .any)["split-detail-placeholder"].exists,
+            "进入贴吧但未点开帖子时不应显示右侧占位分栏"
+        )
+
         let threadRow = app.descendants(matching: .any)
             .matching(identifier: "thread-row")
             .firstMatch
@@ -5799,14 +5826,22 @@ final class TiebaPureUITests: XCTestCase {
 
         let detailFavoriteButton = app.buttons["thread-favorite-button"]
         XCTAssertTrue(detailFavoriteButton.waitForExistence(timeout: 8))
+        let closeDetailButton = app.buttons["split-detail-close-button"]
+        XCTAssertTrue(closeDetailButton.waitForExistence(timeout: 5))
 
-        // Pushed forum list must span the full leading column width rather than
-        // reserving an extra 84pt trailing inset beside the split divider.
+        // After tapping a thread, the left column narrows to the split width
+        // and still spans its full column without an 84pt trailing blank band.
+        let splitScrollWidth = scrollView.frame.width
+        XCTAssertLessThan(
+            splitScrollWidth,
+            unsplitScrollWidth - 200,
+            "点开帖子后左栏应收缩至分栏宽度（unsplit=\(unsplitScrollWidth), split=\(splitScrollWidth)）"
+        )
         XCTAssertEqual(
             threadRow.frame.width,
-            scrollView.frame.width,
+            splitScrollWidth,
             accuracy: 6,
-            "内屏横屏左栏帖子列表行宽应占满左栏（scroll=\(scrollView.frame.width), row=\(threadRow.frame.width)）"
+            "内屏横屏左栏帖子列表行宽应占满左栏（scroll=\(splitScrollWidth), row=\(threadRow.frame.width)）"
         )
         let moreMenu = app.buttons["forum-more-menu"]
         XCTAssertTrue(moreMenu.waitForExistence(timeout: 5))
@@ -5819,6 +5854,32 @@ final class TiebaPureUITests: XCTestCase {
             detailFavoriteButton.frame.midX,
             scrollView.frame.maxX,
             "帖子详情应保持在右侧分栏中"
+        )
+
+        // Closing the detail pane collapses the right column and restores full width.
+        closeDetailButton.tap()
+        let closedExpectation = NSPredicate(format: "exists == false")
+        expectation(for: closedExpectation, evaluatedWith: detailFavoriteButton)
+        waitForExpectations(timeout: 5)
+        XCTAssertFalse(
+            app.descendants(matching: .any)["split-detail-placeholder"].exists,
+            "关闭帖子后不应露出右侧占位页"
+        )
+        XCTAssertEqual(
+            scrollView.frame.width,
+            unsplitScrollWidth,
+            accuracy: 6,
+            "关闭帖子后列表应恢复内屏全宽（expected=\(unsplitScrollWidth), actual=\(scrollView.frame.width)）"
+        )
+        let categoryPicker = app.otherElements["forum-category-picker"]
+        XCTAssertTrue(
+            categoryPicker.waitForExistence(timeout: 5),
+            "关闭帖子后顶部分类栏（最新/精华）应保持存在"
+        )
+        let latestMenu = app.buttons["forum-category-latest-menu"]
+        XCTAssertTrue(
+            latestMenu.waitForExistence(timeout: 5) && latestMenu.isHittable,
+            "关闭帖子后顶部分类栏（最新）应保持可见且可点击，不应被导航栏遮挡（frame=\(latestMenu.frame)）"
         )
     }
 

@@ -55,6 +55,14 @@ private struct IgnoresTrailingInsetInListColumnKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+private struct IsSplitDetailOpenKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private struct ReaderSplitSelectedThreadIDKey: EnvironmentKey {
+    static let defaultValue: Int64? = nil
+}
+
 extension EnvironmentValues {
     var readerSplitOpenThread: ReaderSplitOpenThreadAction? {
         get { self[ReaderSplitOpenThreadKey.self] }
@@ -69,6 +77,16 @@ extension EnvironmentValues {
     var ignoresTrailingInsetInListColumn: Bool {
         get { self[IgnoresTrailingInsetInListColumnKey.self] }
         set { self[IgnoresTrailingInsetInListColumnKey.self] = newValue }
+    }
+
+    var isSplitDetailOpen: Bool {
+        get { self[IsSplitDetailOpenKey.self] }
+        set { self[IsSplitDetailOpenKey.self] = newValue }
+    }
+
+    var readerSplitSelectedThreadID: Int64? {
+        get { self[ReaderSplitSelectedThreadIDKey.self] }
+        set { self[ReaderSplitSelectedThreadIDKey.self] = newValue }
     }
 }
 
@@ -127,34 +145,58 @@ struct ReaderSplitDetailPlaceholder: View {
 /// hosts the tab's existing navigation stack; thread opens from lists inside
 /// it land in a shared detail column. Compact width keeps the plain stack so
 /// iPhone and narrow iPad Split View behavior is unchanged.
-struct ReaderSplitLayout<Route: Hashable, ListColumn: View, DetailRoot: View>: View {
+///
+/// On iPhone Duo inner screen (landscape), the detail pane stays collapsed
+/// until a thread or split search is actually opened — matching HupuX — and
+/// slides in/out from the trailing edge while the list column snaps to its
+/// target width with a brief fade to prevent text reflow jitter.
+struct ReaderSplitLayout<
+    Route: Hashable,
+    ListColumn: View,
+    DetailRoot: View,
+    DuoExternalDetail: View
+>: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var lastIsSplit: Bool?
 
     let account: Account?
+    let tab: RootTab?
     @Binding var navigationPath: [Route]
     @Binding var detailPath: [ReaderSplitThreadRoute]
+    var hasExternalDetail: Bool
+    var closeExternalDetail: (() -> Void)?
     var openThreadInDetail: ((ReaderSplitThreadRoute) -> Void)?
     var openThreadInCompact: ((ReaderSplitThreadRoute) -> Void)?
     let listColumn: () -> ListColumn
     let detailRoot: (ReaderSplitDetailPlaceholder) -> DetailRoot
+    let duoExternalDetail: () -> DuoExternalDetail
 
     init(
         account: Account?,
+        tab: RootTab? = nil,
         navigationPath: Binding<[Route]>,
         detailPath: Binding<[ReaderSplitThreadRoute]>,
+        hasExternalDetail: Bool = false,
+        closeExternalDetail: (() -> Void)? = nil,
         openThreadInDetail: ((ReaderSplitThreadRoute) -> Void)? = nil,
         openThreadInCompact: ((ReaderSplitThreadRoute) -> Void)? = nil,
         @ViewBuilder listColumn: @escaping () -> ListColumn,
-        detailRoot: @escaping (ReaderSplitDetailPlaceholder) -> DetailRoot
+        detailRoot: @escaping (ReaderSplitDetailPlaceholder) -> DetailRoot,
+        @ViewBuilder duoExternalDetail: @escaping () -> DuoExternalDetail
     ) {
         self.account = account
+        self.tab = tab
         _navigationPath = navigationPath
         _detailPath = detailPath
+        self.hasExternalDetail = hasExternalDetail
+        self.closeExternalDetail = closeExternalDetail
         self.openThreadInDetail = openThreadInDetail
         self.openThreadInCompact = openThreadInCompact
         self.listColumn = listColumn
         self.detailRoot = detailRoot
+        self.duoExternalDetail = duoExternalDetail
     }
 
     var body: some View {
@@ -163,6 +205,7 @@ struct ReaderSplitLayout<Route: Hashable, ListColumn: View, DetailRoot: View>: V
                 let isSplit = horizontalSizeClass == .regular
                 duoNavigation(
                     isSplit: isSplit,
+                    containerSize: geometry.size,
                     plan: DuoLayoutPolicy.plan(
                         size: geometry.size,
                         fold: isSplit ? DuoLayoutPolicy.fold(in: geometry) : nil
@@ -211,38 +254,206 @@ struct ReaderSplitLayout<Route: Hashable, ListColumn: View, DetailRoot: View>: V
         }
     }
 
-    /// iPhone Duo layout. `NavigationSplitView` collapses to a single stack on
-    /// an iPhone, so the two columns are laid out directly and their boundary
-    /// follows the fold. Keeping `duoListColumn` as the unconditional first
-    /// child preserves its `NavigationStack` identity (and every pushed page's
-    /// loaded state and scroll position) across outer screen, portrait, and
-    /// landscape split transitions.
-    private func duoNavigation(isSplit: Bool, plan: DuoSplitPlan) -> some View {
-        DuoSplitColumnsLayout(plan: plan) {
-            duoListColumn(isSplit: isSplit)
-            if isSplit {
-                duoFoldSeparator(plan: plan)
-                detailStack
-            }
-        }
+    private var hasDetail: Bool {
+        detailPath.isEmpty == false || hasExternalDetail
     }
 
-    private func duoListColumn(isSplit: Bool) -> some View {
-        NavigationStack(path: $navigationPath) {
+    private var disablesAnimations: Bool {
+        HomeRefreshAnimationPolicy.disablesUITestAnimations(
+            arguments: ProcessInfo.processInfo.arguments
+        )
+    }
+
+    /// iPhone Duo layout. Keeps `duoListColumn` as one persistent
+    /// `NavigationStack` across outer screen, inner portrait, inner full-width,
+    /// and inner split states so pushed pages never lose their loaded state or
+    /// scroll position. When no thread or search is open, the list fills the
+    /// whole width; opening one slides the reading pane in from the trailing
+    /// edge (matching HupuX).
+    private func duoNavigation(
+        isSplit: Bool,
+        containerSize: CGSize,
+        plan: DuoSplitPlan
+    ) -> some View {
+        let isDetailOpen = DuoLayoutPolicy.showsDetailPane(
+            isSplit: isSplit,
+            hasDetail: hasDetail
+        )
+        let listWidth = isDetailOpen
+            ? min(max(plan.listWidth, 0), containerSize.width)
+            : containerSize.width
+        let gap = isDetailOpen
+            ? min(plan.gap, max(containerSize.width - listWidth, 0))
+            : 0
+        let detailPaneWidth = max(0, containerSize.width - listWidth)
+        // Animate only when toggling the detail pane inside the same split
+        // posture; folding/unfolding/rotating snaps cleanly without sliding.
+        let animatesDetailToggle = lastIsSplit == isSplit
+        let splitAnimation = animatesDetailToggle
+            ? DuoLayoutPolicy.splitAnimation(
+                reduceMotion: reduceMotion,
+                disablesAnimations: disablesAnimations
+            )
+            : nil
+
+        return duoListColumn(isSplit: isSplit, isDetailOpen: isDetailOpen)
+            .frame(
+                width: listWidth,
+                height: containerSize.height,
+                alignment: .topLeading
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            // Snap the list column directly to its target width (no per-frame
+            // text reflow/shrinking while the pane slides) and soften the jump
+            // with a short opacity dip — matching HupuX.
+            .animation(nil, value: isDetailOpen)
+            .modifier(DuoSplitListFadeModifier(
+                trigger: isDetailOpen,
+                isAnimated: animatesDetailToggle
+                    && reduceMotion == false
+                    && disablesAnimations == false
+            ))
+            .overlay(alignment: .trailing) {
+                if isDetailOpen {
+                    duoDetailOverlay(plan: plan, gap: gap)
+                        .frame(width: detailPaneWidth, height: containerSize.height)
+                        .background(TiebaPureTheme.ColorToken.readerGroupedBackground)
+                        .transition(.move(edge: .trailing))
+                }
+            }
+            .animation(splitAnimation, value: isDetailOpen)
+            .onAppear {
+                lastIsSplit = isSplit
+                syncEdgeBackDetailCloser(isDetailOpen: isDetailOpen)
+            }
+            .onChange(of: isSplit) { newValue in
+                lastIsSplit = newValue
+                syncEdgeBackDetailCloser(
+                    isDetailOpen: DuoLayoutPolicy.showsDetailPane(
+                        isSplit: newValue,
+                        hasDetail: hasDetail
+                    )
+                )
+            }
+            .onChange(of: isDetailOpen) { newValue in
+                syncEdgeBackDetailCloser(isDetailOpen: newValue)
+                SplitTapAnchor.restoreSoon()
+            }
+            .onDisappear {
+                if let tab {
+                    DuoSplitEdgeBackCoordinator.setDetailCloser(nil, for: tab)
+                }
+            }
+    }
+
+    private func duoListPath(isSplit: Bool) -> Binding<[Route]> {
+        Binding(
+            get: { navigationPath },
+            set: { newValue in
+                let popped = newValue.count < navigationPath.count
+                navigationPath = newValue
+                // Leaving a pushed list (e.g. exiting a forum back to 进吧)
+                // closes the open detail pane alongside it, matching HupuX.
+                if isSplit, popped, hasDetail {
+                    closeDetail()
+                }
+            }
+        )
+    }
+
+    private func duoListColumn(isSplit: Bool, isDetailOpen: Bool) -> some View {
+        NavigationStack(path: duoListPath(isSplit: isSplit)) {
             listColumn()
-                // The stack inherits the trailing inset of the whole tab
-                // (the status bar / tab bar strip at the screen edge) even
-                // when the column ends at the fold, which would leave a
-                // blank band beside the list. The container around the
-                // columns already keeps clear of the real inset.
+                // When the reading pane is open, the list column no longer
+                // touches the screen's right edge where the floating tab bar /
+                // status rail sits, yet NavigationStack still forwards that
+                // 84pt trailing inset into every page. Strip it only while
+                // `isDetailOpen` is true (matching HupuX) so unsplit lists keep
+                // clear of the right rail and split lists avoid a blank band.
                 .readerSplitListColumnInsets()
         }
-        .ignoresSafeArea(.container, edges: isSplit ? .trailing : [])
-        .environment(\.ignoresTrailingInsetInListColumn, isSplit)
+        .ignoresSafeArea(.container, edges: isDetailOpen ? .trailing : [])
+        .environment(\.ignoresTrailingInsetInListColumn, isDetailOpen)
         .environment(\.isReaderSplitListColumn, isSplit)
+        .environment(\.isSplitDetailOpen, isDetailOpen)
+        .environment(
+            \.readerSplitSelectedThreadID,
+            isDetailOpen ? detailPath.last?.threadID : nil
+        )
         .environment(
             \.readerSplitOpenThread,
             isSplit ? ReaderSplitOpenThreadAction(open: resolvedOpenThread) : compactOpenThreadAction
+        )
+    }
+
+    private func duoDetailOverlay(plan: DuoSplitPlan, gap: CGFloat) -> some View {
+        HStack(spacing: 0) {
+            duoFoldSeparator(plan: plan)
+                .frame(width: max(gap, 1 / max(displayScale, 1)))
+            duoDetailStack
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private var duoDetailStack: some View {
+        NavigationStack {
+            Group {
+                if let route = detailPath.last {
+                    ThreadDetailView(
+                        account: account,
+                        threadID: route.threadID,
+                        forumID: route.forumID,
+                        initialPostID: route.initialPostID,
+                        initialDestination: route.initialDestination,
+                        ownThreadDeletionTarget: route.ownThreadDeletionTarget,
+                        mainPostFallback: route.mainPostFallback
+                    )
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) {
+                            duoDetailCloseButton
+                        }
+                    }
+                } else if hasExternalDetail {
+                    duoExternalDetail()
+                        .toolbar {
+                            ToolbarItem(placement: .topBarLeading) {
+                                duoDetailCloseButton
+                            }
+                        }
+                }
+            }
+        }
+        .id(duoDetailIdentity)
+    }
+
+    private var duoDetailIdentity: DuoDetailRootIdentity {
+        if let route = detailPath.last {
+            return .thread(route)
+        }
+        return .external
+    }
+
+    private var duoDetailCloseButton: some View {
+        Button(action: closeDetail) {
+            Image(systemName: "chevron.left")
+                .font(.body.weight(.semibold))
+        }
+        .minTouchTarget()
+        .accessibilityLabel("关闭右侧内容")
+        .accessibilityIdentifier("split-detail-close-button")
+    }
+
+    private func closeDetail() {
+        SplitTapAnchor.captureSelectedIfNeeded()
+        detailPath = []
+        closeExternalDetail?()
+    }
+
+    private func syncEdgeBackDetailCloser(isDetailOpen: Bool) {
+        guard let tab else { return }
+        DuoSplitEdgeBackCoordinator.setDetailCloser(
+            isDetailOpen ? { closeDetail() } : nil,
+            for: tab
         )
     }
 
@@ -270,6 +481,11 @@ struct ReaderSplitLayout<Route: Hashable, ListColumn: View, DetailRoot: View>: V
                 .toolbar(removing: .sidebarToggle)
                 .navigationSplitViewColumnWidth(leadingColumnWidth)
                 .environment(\.isReaderSplitListColumn, true)
+                .environment(\.isSplitDetailOpen, hasDetail)
+                .environment(
+                    \.readerSplitSelectedThreadID,
+                    detailPath.last?.threadID
+                )
                 .environment(
                     \.readerSplitOpenThread,
                     ReaderSplitOpenThreadAction(open: resolvedOpenThread)
@@ -278,6 +494,11 @@ struct ReaderSplitLayout<Route: Hashable, ListColumn: View, DetailRoot: View>: V
             splitListStack
                 .navigationSplitViewColumnWidth(leadingColumnWidth)
                 .environment(\.isReaderSplitListColumn, true)
+                .environment(\.isSplitDetailOpen, hasDetail)
+                .environment(
+                    \.readerSplitSelectedThreadID,
+                    detailPath.last?.threadID
+                )
                 .environment(
                     \.readerSplitOpenThread,
                     ReaderSplitOpenThreadAction(open: resolvedOpenThread)
@@ -310,9 +531,64 @@ struct ReaderSplitLayout<Route: Hashable, ListColumn: View, DetailRoot: View>: V
     }
 }
 
-extension ReaderSplitLayout where DetailRoot == ReaderSplitDetailPlaceholder {
+private enum DuoDetailRootIdentity: Hashable {
+    case thread(ReaderSplitThreadRoute)
+    case external
+}
+
+/// Softens the list column's instant width switch when the Duo reading pane
+/// opens or closes, matching HupuX's `keyframeAnimator` fade.
+private struct DuoSplitListFadeModifier: ViewModifier {
+    let trigger: Bool
+    let isAnimated: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 17.0, *) {
+            content.keyframeAnimator(initialValue: 1.0, trigger: trigger) { view, opacity in
+                view.opacity(isAnimated ? opacity : 1)
+            } keyframes: { _ in
+                LinearKeyframe(0.55, duration: 0.01)
+                CubicKeyframe(1.0, duration: 0.3)
+            }
+        } else {
+            content
+        }
+    }
+}
+
+extension ReaderSplitLayout where DuoExternalDetail == EmptyView {
     init(
         account: Account?,
+        tab: RootTab? = nil,
+        navigationPath: Binding<[Route]>,
+        detailPath: Binding<[ReaderSplitThreadRoute]>,
+        openThreadInDetail: ((ReaderSplitThreadRoute) -> Void)? = nil,
+        openThreadInCompact: ((ReaderSplitThreadRoute) -> Void)? = nil,
+        @ViewBuilder listColumn: @escaping () -> ListColumn,
+        detailRoot: @escaping (ReaderSplitDetailPlaceholder) -> DetailRoot
+    ) {
+        self.init(
+            account: account,
+            tab: tab,
+            navigationPath: navigationPath,
+            detailPath: detailPath,
+            hasExternalDetail: false,
+            closeExternalDetail: nil,
+            openThreadInDetail: openThreadInDetail,
+            openThreadInCompact: openThreadInCompact,
+            listColumn: listColumn,
+            detailRoot: detailRoot,
+            duoExternalDetail: { EmptyView() }
+        )
+    }
+}
+
+extension ReaderSplitLayout
+where DetailRoot == ReaderSplitDetailPlaceholder, DuoExternalDetail == EmptyView {
+    init(
+        account: Account?,
+        tab: RootTab? = nil,
         navigationPath: Binding<[Route]>,
         detailPath: Binding<[ReaderSplitThreadRoute]>,
         openThreadInDetail: ((ReaderSplitThreadRoute) -> Void)? = nil,
@@ -321,12 +597,16 @@ extension ReaderSplitLayout where DetailRoot == ReaderSplitDetailPlaceholder {
     ) {
         self.init(
             account: account,
+            tab: tab,
             navigationPath: navigationPath,
             detailPath: detailPath,
+            hasExternalDetail: false,
+            closeExternalDetail: nil,
             openThreadInDetail: openThreadInDetail,
             openThreadInCompact: openThreadInCompact,
             listColumn: listColumn,
-            detailRoot: { $0 }
+            detailRoot: { $0 },
+            duoExternalDetail: { EmptyView() }
         )
     }
 }

@@ -45,6 +45,50 @@ final class DuoLayoutPolicyTests: XCTestCase {
         XCTAssertTrue(DuoLayoutPolicy.usesSingleColumn(size: portrait.size, fallback: false))
     }
 
+    func testDetailPaneStaysCollapsedUntilDetailIsOpened() {
+        XCTAssertFalse(DuoLayoutPolicy.showsDetailPane(isSplit: true, hasDetail: false))
+        XCTAssertTrue(DuoLayoutPolicy.showsDetailPane(isSplit: true, hasDetail: true))
+        XCTAssertFalse(DuoLayoutPolicy.showsDetailPane(isSplit: false, hasDetail: true))
+        XCTAssertFalse(DuoLayoutPolicy.showsDetailPane(isSplit: false, hasDetail: false))
+
+        XCTAssertNotNil(DuoLayoutPolicy.splitAnimation(reduceMotion: false))
+        XCTAssertNotNil(DuoLayoutPolicy.splitAnimation(reduceMotion: true))
+        XCTAssertNil(DuoLayoutPolicy.splitAnimation(reduceMotion: false, disablesAnimations: true))
+    }
+
+    @MainActor
+    func testDuoSplitEdgeBackCoordinatorTracksActiveTabCloser() {
+        defer { DuoSplitEdgeBackCoordinator.resetForTesting() }
+        DuoSplitEdgeBackCoordinator.resetForTesting()
+
+        var homeClosed = 0
+        var forumsClosed = 0
+        DuoSplitEdgeBackCoordinator.setDetailCloser({ homeClosed += 1 }, for: .home)
+        DuoSplitEdgeBackCoordinator.setSelectedTab(.home)
+        XCTAssertNotNil(EdgeBackRoot.closeDetail)
+        EdgeBackRoot.closeDetail?()
+        XCTAssertEqual(homeClosed, 1)
+
+        // Switching to a tab without an open detail clears EdgeBackRoot.closeDetail.
+        DuoSplitEdgeBackCoordinator.setSelectedTab(.forums)
+        XCTAssertNil(EdgeBackRoot.closeDetail)
+
+        DuoSplitEdgeBackCoordinator.setDetailCloser({ forumsClosed += 1 }, for: .forums)
+        XCTAssertNotNil(EdgeBackRoot.closeDetail)
+        EdgeBackRoot.closeDetail?()
+        XCTAssertEqual(forumsClosed, 1)
+
+        // Switching back to Home restores Home's detail closer.
+        DuoSplitEdgeBackCoordinator.setSelectedTab(.home)
+        XCTAssertNotNil(EdgeBackRoot.closeDetail)
+        EdgeBackRoot.closeDetail?()
+        XCTAssertEqual(homeClosed, 2)
+
+        // Closing Home's detail clears it cleanly.
+        DuoSplitEdgeBackCoordinator.setDetailCloser(nil, for: .home)
+        XCTAssertNil(EdgeBackRoot.closeDetail)
+    }
+
     func testFoldTooCloseToAnEdgeFallsBackToDefaultColumns() {
         let fold = DuoFold(frame: CGRect(x: 100, y: 0, width: 20, height: 635), isActive: true)
         XCTAssertEqual(

@@ -156,6 +156,8 @@ enum EdgeBackPolicy {
     static var goHome: (() -> Void)?
     /// Scrolls 首页 to the top and refreshes it.
     static var refreshHome: (() -> Void)?
+    /// Closes the Duo split layout's reading pane (nil unless a detail pane is open).
+    static var closeDetail: (() -> Void)?
     /// Until when one more Back leaves the app.
     static var exitArmedUntil: Date? {
         didSet { if exitArmedUntil == nil { EdgeBackToast.dismiss() } }
@@ -232,6 +234,7 @@ final class EdgeBackTouchCounter: UIGestureRecognizer, UIGestureRecognizerDelega
     case close(EdgeBackClosable)
     case pop(UINavigationController)
     case dismiss(UIViewController)
+    case action(() -> Void)
     case home(() -> Void)
     case refresh(() -> Void)
     case exit
@@ -253,6 +256,26 @@ final class EdgeBackTouchCounter: UIGestureRecognizer, UIGestureRecognizerDelega
         guard top.isBeingPresented == false, top.transitionCoordinator == nil,
               (top is UIAlertController) == false else { return nil }
         if let closable = top as? EdgeBackClosable { return .close(closable) }
+
+        // Duo split layout with an open reading pane (matching HupuX):
+        // - left edge closes the reading pane immediately;
+        // - right edge pops a sub-page inside the reading pane first, or closes
+        //   the reading pane when already at its root.
+        if top === root, let closeDetail = EdgeBackRoot.closeDetail {
+            let stacks = visibleStacks(in: top)
+            guard stacks.contains(where: EdgeBackSuspension.contains) == false,
+                  stacks.contains(where: { $0.transitionCoordinator != nil }) == false else {
+                return nil
+            }
+            if point.x < window.bounds.midX {
+                return .action(closeDetail)
+            }
+            if let rightStack = stacks.max(by: { frame(of: $0, in: window).maxX < frame(of: $1, in: window).maxX }),
+               canPop(rightStack) {
+                return .pop(rightStack)
+            }
+            return .action(closeDetail)
+        }
 
         let stacks = visibleStacks(in: top)
         // A stack in the middle of a write or push/pop transition keeps the
@@ -323,6 +346,8 @@ final class EdgeBackTouchCounter: UIGestureRecognizer, UIGestureRecognizerDelega
             controller.dismiss(animated: true) {
                 if let sheet { sheet.delegate?.presentationControllerDidDismiss?(sheet) }
             }
+        case let .action(action):
+            action()
         case let .home(action):
             EdgeBackRoot.exitArmedUntil = nil
             action()
