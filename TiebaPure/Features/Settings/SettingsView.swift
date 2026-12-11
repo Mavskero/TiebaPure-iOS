@@ -24,6 +24,7 @@ struct SettingsView: View {
     @AppStorage(EdgeBackPreferences.hapticsKey) private var edgeBackHaptics = true
     @AppStorage(EdgeBackPreferences.triggerKey) private var edgeBackTrigger = EdgeBackPreferences.defaultTrigger
     @AppStorage(EdgeBackPreferences.sidesKey) private var edgeBackSides = EdgeBackSides.both.rawValue
+    @AppStorage(InnerRotationLimit.key) private var innerRotation = InnerRotationLimit.defaultValue.rawValue
 
     private func edgeWidth(_ screen: EdgeBackScreen, _ side: EdgeBackSide) -> Binding<Double> {
         switch (screen, side) {
@@ -120,6 +121,19 @@ struct SettingsView: View {
                 Text("手势")
             } footer: {
                 Text("像安卓的返回手势：从屏幕左边缘或右边缘向内滑，依次收起键盘、关闭图片、返回上一页、关闭弹出页；在进吧和我的页面回到首页；在首页最上级回到顶部并刷新，之后 3 秒内再滑一次退出。双栏时左边缘先返回左栏、右边缘先返回右栏，这一栏没有可返回的页面时返回另一栏。\n\n侧滑区域宽度按左右、内外屏分开设置（内屏指 iPhone Duo 展开后的大屏，iPad 也用这一组）；内屏左侧默认宽 40%，留出保护壳边框。拖动滑杆时屏幕边缘会显示一层半透明区域，就是当前的感应宽度。触发距离是手指向内滑多远松手才返回（窄窗格按比例缩短），默认 75 pt。")
+            }
+
+            Section {
+                Picker(selection: $innerRotation) {
+                    ForEach(InnerRotationLimit.allCases) { Text($0.title).tag($0.rawValue) }
+                } label: {
+                    Label("内屏自动旋转", systemImage: "rotate.right")
+                }
+                .onChange(of: innerRotation) { _ in InnerScreenRotation.refreshAll() }
+            } header: {
+                Text("屏幕方向")
+            } footer: {
+                Text(InnerRotationLimit.footer)
             }
 
             Section {

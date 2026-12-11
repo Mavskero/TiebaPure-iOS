@@ -388,7 +388,9 @@ struct EdgeBackInstaller: UIViewRepresentable {
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            if let window { WindowEdgeBack.install(on: window) }
+            guard let window else { return }
+            WindowEdgeBack.install(on: window)
+            InnerScreenRotation.install()
         }
     }
 }
