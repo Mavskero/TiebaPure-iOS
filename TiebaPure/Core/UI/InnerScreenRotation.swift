@@ -166,9 +166,13 @@ enum InnerRotationLimit: Int, CaseIterable, Identifiable {
         NotificationCenter.default.addObserver(
             forName: UIDevice.orientationDidChangeNotification, object: nil, queue: .main
         ) { _ in MainActor.assumeIsolated { deviceTurned() } }
+        // A scene opens facing where the device is held: the one chance to learn how the two line
+        // up when the lock holds from launch on. The first orientation report usually lands
+        // before this and sets lastDevice; that must not skip the learning, or left and right
+        // landscape never turn into each other.
         DispatchQueue.main.async {
-            guard lastDevice == nil, let device = turns(UIDevice.current.orientation) else { return }
-            lastDevice = device
+            guard let device = turns(UIDevice.current.orientation) else { return }
+            if lastDevice == nil { lastDevice = device }
             for scene in scenes where offsets[isInner(scene)] == nil && !forcing.contains(ObjectIdentifier(scene)) {
                 learn(scene)
             }
