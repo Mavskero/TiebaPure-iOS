@@ -5870,8 +5870,6 @@ final class TiebaPureUITests: XCTestCase {
     func testDuoLandscapeForumThreadsFillsLeftColumnWithoutTrailingGap() throws {
         let app = launchApp(account: "loggedIn", disableAnimations: false)
 
-        // Only runs on iPhone Duo landscape (regular width, phone idiom):
-        // on Duo, no split detail placeholder is shown before tapping a thread.
         guard UIDevice.current.userInterfaceIdiom == .phone else {
             throw XCTSkip("仅在 iPhone Duo 内屏横屏中运行。")
         }
@@ -5879,6 +5877,38 @@ final class TiebaPureUITests: XCTestCase {
         XCTAssertTrue(homeScroll.waitForExistence(timeout: 8))
         guard homeScroll.frame.width > 600 else {
             throw XCTSkip("当前为单屏窄屏布局（width=\(homeScroll.frame.width)）。")
+        }
+        assertDuoSplitLayout(in: app, homeScroll: homeScroll)
+    }
+
+    func testSimulatedDuoSplitLayoutOnLandscapeIPad() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else {
+            throw XCTSkip("用横屏 iPad 模拟 Duo 内屏布局。")
+        }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        addTeardownBlock { XCUIDevice.shared.orientation = .portrait }
+        let app = launchApp(
+            account: "loggedIn",
+            additionalEnvironment: ["TIEBAPURE_FORCE_DUO": "1", "TIEBAPURE_FOLD": "book"],
+            disableAnimations: false
+        )
+        let homeScroll = app.scrollViews["home-feed-scroll-view"]
+        XCTAssertTrue(homeScroll.waitForExistence(timeout: 8))
+        XCTAssertGreaterThan(homeScroll.frame.width, 600)
+        assertDuoSplitLayout(in: app, homeScroll: homeScroll)
+    }
+
+    private func assertDuoSplitLayout(in app: XCUIApplication, homeScroll: XCUIElement) {
+        func closeDetail(_ button: XCUIElement) {
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                // The iPad's floating tab bar overlaps the simulated hinge.
+                // Exercise the same close action with the left edge instead.
+                let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.012, dy: 0.5))
+                let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.32, dy: 0.5))
+                from.press(forDuration: 0.08, thenDragTo: to)
+            } else {
+                button.tap()
+            }
         }
 
         // Before tapping any thread, no right detail placeholder or close button exists.
@@ -5909,7 +5939,7 @@ final class TiebaPureUITests: XCTestCase {
             unsplitHomeWidth - 200,
             "首页点开帖子后左栏应收缩至分栏宽度（unsplit=\(unsplitHomeWidth), split=\(homeScroll.frame.width)）"
         )
-        homeCloseButton.tap()
+        closeDetail(homeCloseButton)
         XCTAssertTrue(
             homeDetailFavorite.waitForNonExistence(timeout: 5),
             "首页关闭帖子后右侧详情应消失"
@@ -5969,13 +5999,22 @@ final class TiebaPureUITests: XCTestCase {
             accuracy: 6,
             "内屏横屏左栏帖子列表行宽应占满左栏（scroll=\(splitScrollWidth), row=\(threadRow.frame.width)）"
         )
-        let moreMenu = app.buttons["forum-more-menu"]
-        XCTAssertTrue(moreMenu.waitForExistence(timeout: 5))
-        XCTAssertGreaterThan(
-            moreMenu.frame.maxX,
-            scrollView.frame.maxX - 48,
-            "内屏横屏左栏顶部工具栏不应再被右侧 84pt 安全区挤回左侧（scrollMaxX=\(scrollView.frame.maxX), menuMaxX=\(moreMenu.frame.maxX)）"
-        )
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            // iPadOS collapses toolbar items behind its floating tabs.
+            let bar = app.navigationBars["测试吧"]
+            XCTAssertTrue(bar.waitForExistence(timeout: 5))
+            XCTAssertEqual(bar.frame.maxX, scrollView.frame.maxX, accuracy: 6)
+            XCTAssertEqual(app.scrollViews["thread-detail-scroll-view"].frame.minX - scrollView.frame.maxX,
+                           40, accuracy: 2, "模拟折痕不应遮挡任何一栏")
+        } else {
+            let moreMenu = app.buttons["forum-more-menu"]
+            XCTAssertTrue(moreMenu.waitForExistence(timeout: 5))
+            XCTAssertGreaterThan(
+                moreMenu.frame.maxX,
+                scrollView.frame.maxX - 48,
+                "内屏横屏左栏顶部工具栏不应再被右侧 84pt 安全区挤回左侧（scrollMaxX=\(scrollView.frame.maxX), menuMaxX=\(moreMenu.frame.maxX)）"
+            )
+        }
         XCTAssertGreaterThan(
             detailFavoriteButton.frame.midX,
             scrollView.frame.maxX,
@@ -5983,7 +6022,7 @@ final class TiebaPureUITests: XCTestCase {
         )
 
         // Closing the detail pane collapses the right column and restores full width.
-        closeDetailButton.tap()
+        closeDetail(closeDetailButton)
         let closedExpectation = NSPredicate(format: "exists == false")
         expectation(for: closedExpectation, evaluatedWith: detailFavoriteButton)
         waitForExpectations(timeout: 5)
