@@ -21,6 +21,7 @@
 		116B9F91820A3F111B4D0150 /* ContentDraftTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CE52F261111609A3D8E1D30 /* ContentDraftTests.swift */; };
 		1173DB2C53FF026697D5DEB8 /* OrderedCollectionPersistenceFactory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2856CD40A8BF8EC9A8007C76 /* OrderedCollectionPersistenceFactory.swift */; };
 		143BCEEE525C98950A8466D8 /* ReaderSplitLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9349EF851351C624AE35FF31 /* ReaderSplitLayout.swift */; };
+		D201E1B6A35518081483922A /* LaunchPlaceholders.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72179EB135F8E8E5C78002AD /* LaunchPlaceholders.swift */; };
 		D0A0D0A0D0A0D0A0D0A0D001 /* DuoLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A0D0A0D0A0D0A0D0A0D002 /* DuoLayout.swift */; };
 		D0A0D0A0D0A0D0A0D0A0D008 /* EdgeBack.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A0D0A0D0A0D0A0D0A0D009 /* EdgeBack.swift */; };
 		E7EA25094F1C6BC5E28B878F /* InnerScreenRotation.swift in Sources */ = {isa = PBXBuildFile; fileRef = D24DDF55535F1F4BD7B16F3C /* InnerScreenRotation.swift */; };
@@ -99,6 +100,7 @@
 		691639A3C4F64DE3F892A98D /* ContentBlockView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10B4550B620AEBC6B7EA4F46 /* ContentBlockView.swift */; };
 		6A3F2F36CE6C23941BD07F7E /* MediaPreviewPresentationArbiter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87A89193F661C5F61F3470AC /* MediaPreviewPresentationArbiter.swift */; };
 		6B31188D9AA7AE70A00D53EF /* HomeNavigationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F66E0D4FBBBBF5F6DA8C979 /* HomeNavigationTests.swift */; };
+		4FFCCBA403BEB4BBE436BE93 /* LaunchContentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8928DDDD155AF66161795CF /* LaunchContentTests.swift */; };
 		6BF8CB32442EA2DD70E1BEE9 /* SocialRelationshipStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72A829A6D2ABD0F1D55D90E6 /* SocialRelationshipStateTests.swift */; };
 		7189EC19091324F1EF6886C5 /* OrderedCollectionPersistence.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFC583D811BB2682A40FF679 /* OrderedCollectionPersistence.swift */; };
 		71CE2CA03E418210ED2CCF8B /* CapsuleLabel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 994E9D3128F82A0683DA39E0 /* CapsuleLabel.swift */; };
@@ -186,6 +188,7 @@
 		D4E99B8D333718179465BF3E /* VideoPreviewTransition.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF513D0BD122423A4CA7423D /* VideoPreviewTransition.swift */; };
 		D650566AC4F83CB216678D7B /* SwiftProtobuf-Apache-2.0.txt in Resources */ = {isa = PBXBuildFile; fileRef = B6698EB80DB6FC3196AA8060 /* SwiftProtobuf-Apache-2.0.txt */; };
 		D6603BBAC754A1449589FBEE /* ForumSignCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88E584A15854A6EEB4753F0B /* ForumSignCoordinator.swift */; };
+		ED61A22F5FEAAAAC574E02E6 /* LaunchContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8795E110771A0817E4AD74B /* LaunchContent.swift */; };
 		D7489E995A495B30B67EBE11 /* TiebaPureOpenIn.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B571B662CFFFF46F507E2FC5 /* TiebaPureOpenIn.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		D774D89D5189D8CB9A1D877B /* LegacyScrollTelemetryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1781B1F0906AC36975BFDE9F /* LegacyScrollTelemetryTests.swift */; };
 		D7C5F5C2AC1C00249AD9BC1E /* TiebaEndpoint.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33822A8A48EC0393DD592DDA /* TiebaEndpoint.swift */; };
@@ -393,6 +396,7 @@
 		872607E2663432D3116C5BB6 /* SafariActionPayload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SafariActionPayload.swift; sourceTree = "<group>"; };
 		87A89193F661C5F61F3470AC /* MediaPreviewPresentationArbiter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaPreviewPresentationArbiter.swift; sourceTree = "<group>"; };
 		88E584A15854A6EEB4753F0B /* ForumSignCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ForumSignCoordinator.swift; sourceTree = "<group>"; };
+		D8795E110771A0817E4AD74B /* LaunchContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchContent.swift; sourceTree = "<group>"; };
 		8ADF8B92CA2483FCA22CEEE6 /* PostRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PostRowView.swift; sourceTree = "<group>"; };
 		8B097E875FE8B825D77AD05F /* LocalThreadLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalThreadLibrary.swift; sourceTree = "<group>"; };
 		8C21E4C8027927C8D821B1B6 /* VoicePlaybackCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoicePlaybackCoordinator.swift; sourceTree = "<group>"; };
@@ -402,6 +406,7 @@
 		8FBDD5BC8E767866E1874011 /* SwiftDataOrderedCollectionPersistenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwiftDataOrderedCollectionPersistenceTests.swift; sourceTree = "<group>"; };
 		8FFB1A84AD3090A9581D1DA7 /* TiebaSubmissionChallenge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TiebaSubmissionChallenge.swift; sourceTree = "<group>"; };
 		9349EF851351C624AE35FF31 /* ReaderSplitLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderSplitLayout.swift; sourceTree = "<group>"; };
+		72179EB135F8E8E5C78002AD /* LaunchPlaceholders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchPlaceholders.swift; sourceTree = "<group>"; };
 		D0A0D0A0D0A0D0A0D0A0D002 /* DuoLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuoLayout.swift; sourceTree = "<group>"; };
 		D0A0D0A0D0A0D0A0D0A0D009 /* EdgeBack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EdgeBack.swift; sourceTree = "<group>"; };
 		D24DDF55535F1F4BD7B16F3C /* InnerScreenRotation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InnerScreenRotation.swift; sourceTree = "<group>"; };
@@ -416,6 +421,7 @@
 		9DC309A0384A60EB41BF7B46 /* LegacyScrollTelemetry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegacyScrollTelemetry.swift; sourceTree = "<group>"; };
 		9F1C4599FA7188B0D810AE19 /* UserProfileMutationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserProfileMutationTests.swift; sourceTree = "<group>"; };
 		9F66E0D4FBBBBF5F6DA8C979 /* HomeNavigationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeNavigationTests.swift; sourceTree = "<group>"; };
+		A8928DDDD155AF66161795CF /* LaunchContentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchContentTests.swift; sourceTree = "<group>"; };
 		A37648A3CE4B69FBC511A204 /* ContentDraftCodecPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentDraftCodecPolicyTests.swift; sourceTree = "<group>"; };
 		A87CD00DD298F86614F66AAD /* Lbs.pb.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Lbs.pb.swift; sourceTree = "<group>"; };
 		A8FC3906D642656961F9DAE4 /* ContentSubmissionCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentSubmissionCoordinator.swift; sourceTree = "<group>"; };
@@ -555,6 +561,7 @@
 				5D0CC744E002AC4C09B973D6 /* NavigationSourceLifecycle.swift */,
 				431A697F330BBEC18E2252D0 /* ReaderCard.swift */,
 				9349EF851351C624AE35FF31 /* ReaderSplitLayout.swift */,
+				72179EB135F8E8E5C78002AD /* LaunchPlaceholders.swift */,
 				D0A0D0A0D0A0D0A0D0A0D002 /* DuoLayout.swift */,
 				D0A0D0A0D0A0D0A0D0A0D009 /* EdgeBack.swift */,
 				D24DDF55535F1F4BD7B16F3C /* InnerScreenRotation.swift */,
@@ -741,6 +748,7 @@
 			children = (
 				A8FC3906D642656961F9DAE4 /* ContentSubmissionCoordinator.swift */,
 				88E584A15854A6EEB4753F0B /* ForumSignCoordinator.swift */,
+				D8795E110771A0817E4AD74B /* LaunchContent.swift */,
 				703A3E007139EC93BECB057F /* OwnThreadMutationState.swift */,
 				2E5B4C5570D72B5D840721B1 /* SocialMutationCoordinator.swift */,
 				B9718D80CC5DA7EC934BCFEB /* SocialRelationshipState.swift */,
@@ -772,6 +780,7 @@
 				7F4A700D0BB079E5CEC104C1 /* FixtureDecodingTests.swift */,
 				CBF457C95754D5EAA87ECEFD /* ForumSignTests.swift */,
 				9F66E0D4FBBBBF5F6DA8C979 /* HomeNavigationTests.swift */,
+				A8928DDDD155AF66161795CF /* LaunchContentTests.swift */,
 				99D55E6E9D9C9BE0630B5C89 /* InlineTextReuseTests.swift */,
 				1781B1F0906AC36975BFDE9F /* LegacyScrollTelemetryTests.swift */,
 				DE6967B15A66331DA9F947F0 /* MessageAPITests.swift */,
@@ -1194,6 +1203,7 @@
 				90A1EF7B8679DC1058702486 /* ForumListView.swift in Sources */,
 				884DB9F5E1CF43887524D6EC /* ForumMapper.swift in Sources */,
 				D6603BBAC754A1449589FBEE /* ForumSignCoordinator.swift in Sources */,
+				ED61A22F5FEAAAAC574E02E6 /* LaunchContent.swift in Sources */,
 				F24BAE224091125E43EAC298 /* ForumSignSettings.swift in Sources */,
 				C62CCFAE89ABD835A9781812 /* ForumThreadCategory.swift in Sources */,
 				1B38ECEBD8AB77434B402F8A /* ForumThreadsRequestKey.swift in Sources */,
@@ -1235,6 +1245,7 @@
 				5B4467804B2B693EBB8D89D6 /* PostRowView.swift in Sources */,
 				22C326EADD75278D51629E56 /* ReaderCard.swift in Sources */,
 				143BCEEE525C98950A8466D8 /* ReaderSplitLayout.swift in Sources */,
+				D201E1B6A35518081483922A /* LaunchPlaceholders.swift in Sources */,
 				D0A0D0A0D0A0D0A0D0A0D001 /* DuoLayout.swift in Sources */,
 				D0A0D0A0D0A0D0A0D0A0D008 /* EdgeBack.swift in Sources */,
 				E7EA25094F1C6BC5E28B878F /* InnerScreenRotation.swift in Sources */,
@@ -1331,6 +1342,7 @@
 				34511F43DA6B267EB2816388 /* FixtureDecodingTests.swift in Sources */,
 				15DF8B955B68CF4317A10AE7 /* ForumSignTests.swift in Sources */,
 				6B31188D9AA7AE70A00D53EF /* HomeNavigationTests.swift in Sources */,
+				4FFCCBA403BEB4BBE436BE93 /* LaunchContentTests.swift in Sources */,
 				E209C76E1A8310E8F94F6A32 /* InlineTextReuseTests.swift in Sources */,
 				D774D89D5189D8CB9A1D877B /* LegacyScrollTelemetryTests.swift in Sources */,
 				80D70D09DAD45ED618094984 /* MessageAPITests.swift in Sources */,

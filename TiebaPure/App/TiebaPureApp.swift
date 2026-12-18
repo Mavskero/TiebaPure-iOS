@@ -26,6 +26,7 @@ struct TiebaPureApp: App {
 #endif
             }
             .environmentObject(environment)
+            .environmentObject(environment.followedForums)
             .environmentObject(environment.contentSubmissionSettingsStore)
             .environmentObject(environment.forumSignSettingsStore)
             .environmentObject(environment.forumSignCoordinator)

@@ -8,6 +8,8 @@ final class AppEnvironment: ObservableObject {
     let logoutCoordinator: LogoutCoordinator
     let sessionExpirationMonitor: SessionExpirationMonitor
     let socialRelationshipState: SocialRelationshipState
+    let launchCache: LaunchContentCache
+    let followedForums: FollowedForumsStore
     let socialMutationCoordinator: SocialMutationCoordinator
     let ownThreadMutationState: OwnThreadMutationState
     let contentDraftStore: ContentDraftStore
@@ -23,6 +25,7 @@ final class AppEnvironment: ObservableObject {
         logoutCoordinator: LogoutCoordinator,
         sessionExpirationMonitor: SessionExpirationMonitor? = nil,
         socialRelationshipState: SocialRelationshipState? = nil,
+        launchCache: LaunchContentCache = LaunchContentCache(directory: nil),
         socialMutationCoordinator: SocialMutationCoordinator? = nil,
         ownThreadMutationState: OwnThreadMutationState? = nil,
         contentDraftStore: ContentDraftStore? = nil,
@@ -56,6 +59,12 @@ final class AppEnvironment: ObservableObject {
         self.contentSubmissionSettingsStore = resolvedSubmissionSettings
         let resolvedSocialState = socialRelationshipState ?? SocialRelationshipState()
         self.socialRelationshipState = resolvedSocialState
+        self.launchCache = launchCache
+        followedForums = FollowedForumsStore(
+            relationships: resolvedSocialState,
+            cache: launchCache,
+            load: resolvedAPI.followedForums(account:)
+        )
         self.socialMutationCoordinator = socialMutationCoordinator
             ?? SocialMutationCoordinator(
                 api: resolvedAPI,
@@ -206,6 +215,7 @@ final class AppEnvironment: ObservableObject {
             )
         }
         let accountStore = AccountStore(service: accountService)
+        let launchCache = LaunchContentCache()
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
         configuration.httpCookieStorage = nil
@@ -244,6 +254,7 @@ final class AppEnvironment: ObservableObject {
             api: api,
             logoutCoordinator: LogoutCoordinator(
                 accountStore: accountStore,
+                artifactCleaner: LiveSessionArtifactCleaner(launchCache: launchCache),
                 beginWriteInvalidation: {
                     socialMutationCoordinator.establishInvalidationBarrier()
                     contentSubmissionCoordinator.establishInvalidationBarrier()
@@ -269,6 +280,7 @@ final class AppEnvironment: ObservableObject {
             ),
             sessionExpirationMonitor: sessionExpirationMonitor,
             socialRelationshipState: socialRelationshipState,
+            launchCache: launchCache,
             socialMutationCoordinator: socialMutationCoordinator,
             contentSubmissionSettingsStore: contentSubmissionSettingsStore,
             contentSubmissionCoordinator: contentSubmissionCoordinator,
@@ -312,7 +324,13 @@ final class AppEnvironment: ObservableObject {
     }
 
     private static func fixture() -> AppEnvironment {
+        if !ProcessInfo.processInfo.arguments.contains("UITEST_PRESERVE_LAUNCH_TAB") {
+            UserDefaults.standard.removeObject(forKey: RootTab.launchKey)
+        }
         let environment = ProcessInfo.processInfo.environment
+        let cacheDirectory = environment["TIEBAPURE_FIXTURE_LAUNCH_CACHE"].map {
+            URL.cachesDirectory.appending(path: "UITestLaunch-" + SecurePersistenceDigest.sha256(Data($0.utf8)))
+        }
         let scenario = FixtureScenario(rawValue: environment["TIEBAPURE_FIXTURE_SCENARIO"] ?? "success") ?? .success
         let delay = Int(environment["TIEBAPURE_FIXTURE_DELAY_MS"] ?? "0") ?? 0
         if scenario == .scrollPerformance {
@@ -404,6 +422,7 @@ final class AppEnvironment: ObservableObject {
             ),
             sessionExpirationMonitor: sessionExpirationMonitor,
             socialRelationshipState: socialRelationshipState,
+            launchCache: LaunchContentCache(directory: cacheDirectory),
             socialMutationCoordinator: socialMutationCoordinator,
             contentDraftStore: draftStore,
             contentSubmissionSettingsStore: contentSubmissionSettingsStore,

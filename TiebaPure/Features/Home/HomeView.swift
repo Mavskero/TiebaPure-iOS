@@ -7,15 +7,15 @@ struct HomeView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.readingPreferences) private var readingPreferences
     let account: Account?
-    var refreshToken: Int = 0
+    let refreshToken: Int
 
     @ObservedObject private var blocklistStore = BlocklistStore.shared
     @State private var activeSearch: SearchRoute?
-    @State private var threads: [ThreadSummary] = []
+    @State private var threads: [ThreadSummary]
     @State private var page = 1
     @State private var hasMore = true
     @State private var isLoading = false
-    @State private var didLoad = false
+    @State private var hasReceivedFirstPage = false
     @State private var errorMessage: String?
     @State private var navigationPath: [HomeNavigationRoute] = []
     @State private var programmaticRefreshToken = 0
@@ -28,6 +28,20 @@ struct HomeView: View {
     @State private var homeLikeOperationIDs: [Int64: UUID] = [:]
     @State private var homeLikeTasks: [Int64: Task<Void, Never>] = [:]
     @State private var likeActionError: String?
+
+    // An offline launch can show a retry action without making the cached
+    // rows part of the live feed when the first request eventually succeeds.
+    private var didLoad: Bool { hasReceivedFirstPage || errorMessage != nil }
+
+    init(account: Account?, homePreview: [ThreadSummary] = [], refreshToken: Int = 0) {
+        self.account = account
+        self.refreshToken = refreshToken
+        // Seed the first frame before the view's network task is scheduled.
+        _threads = State(initialValue: HomeFeedMerge.refresh(
+            existing: [],
+            incoming: homePreview.filter(TiebaContentFilter.shouldKeep(thread:))
+        ))
+    }
 
     var body: some View {
         ReaderSplitLayout(
@@ -197,7 +211,7 @@ struct HomeView: View {
         }
         .interactiveNavigationPopRevealSource()
         .task {
-            guard didLoad == false else { return }
+            guard !didLoad, !isLoading else { return }
             await reload()
         }
         .onChange(of: account?.sessionIdentity) { _ in
@@ -207,7 +221,7 @@ struct HomeView: View {
             threads = []
             page = 1
             hasMore = true
-            didLoad = false
+            hasReceivedFirstPage = false
             isLoading = false
             pendingPaginationRequest = false
             paginationRequestScheduled = false
@@ -223,7 +237,9 @@ struct HomeView: View {
             // Navigating to a thread, forum, user, or search in single-column
             // mode covers the feed temporarily; keep any in-flight load alive
             // so returning does not leave pagination or initial load aborted.
-            guard navigationPath.isEmpty, activeSearch == nil else { return }
+            // Keep the first page alive across tab switches as well. The next
+            // appearance joins the existing load instead of restarting it.
+            guard navigationPath.isEmpty, activeSearch == nil, didLoad else { return }
             loadTask?.cancel()
             requestGeneration += 1
             isLoading = false
@@ -346,8 +362,8 @@ struct HomeView: View {
             .frame(height: 0)
             .id(HomeScrollTarget.top)
 
-        if isLoading && didLoad == false {
-            ReaderStateView.loading("正在加载帖子")
+        if !didLoad && threads.isEmpty {
+            HomeLoadingPlaceholder()
         } else if let errorMessage, threads.isEmpty {
             ReaderStateView.error(message: errorMessage) {
                 Task { await reload() }
@@ -428,7 +444,7 @@ struct HomeView: View {
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("thread-row")
 
-                    if index == threads.count - 1, isLoading, didLoad {
+                    if index == threads.count - 1, isLoading, didLoad, page > 1 {
                         ProgressView()
                             .padding(TiebaPureTheme.Spacing.md)
                             .accessibilityLabel("正在加载更多帖子")
@@ -627,7 +643,11 @@ struct HomeView: View {
                   requestedSession == account?.sessionIdentity else { return }
             let visibleNext = next.filter(TiebaContentFilter.shouldKeep(thread:))
             if requestedPage == 1 {
-                threads = HomeFeedMerge.refresh(existing: threads, incoming: visibleNext)
+                // The launch preview has no server cursor. Discard it when
+                // the first authoritative response arrives, even if empty.
+                threads = HomeFeedMerge.refresh(existing: hasReceivedFirstPage ? threads : [], incoming: visibleNext)
+                hasReceivedFirstPage = true
+                Task { await environment.launchCache.saveHome(visibleNext, for: account) }
             } else {
                 threads = HomeFeedMerge.append(existing: threads, incoming: visibleNext)
             }
@@ -657,7 +677,6 @@ struct HomeView: View {
               requestedSession == account?.sessionIdentity else { return }
         loadTask = nil
         isLoading = false
-        didLoad = true
         if let continuation, continuation.shouldAutomaticallyLoadNextPage {
             await loadMore(
                 generation: generation,
@@ -681,6 +700,7 @@ struct HomeView: View {
     }
 
     private func requestLoadMoreIfNeeded(currentIndex: Int, totalCount: Int) {
+        guard didLoad else { return }
         guard PaginationPrefetchPolicy.shouldLoadMore(
             currentIndex: currentIndex,
             totalCount: totalCount

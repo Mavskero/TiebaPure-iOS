@@ -7,6 +7,8 @@ protocol SessionArtifactCleaning {
 }
 
 struct LiveSessionArtifactCleaner: SessionArtifactCleaning {
+    var launchCache: LaunchContentCache?
+
     func clear() async throws {
         try Task.checkCancellation()
         clearFoundationCookies()
@@ -14,6 +16,7 @@ struct LiveSessionArtifactCleaner: SessionArtifactCleaning {
         await TiebaImagePipeline.shared.clearCaches()
         try await clearLegacyBaiduWebKitData()
         try Task.checkCancellation()
+        await launchCache?.clear()
     }
 
     private func clearFoundationCookies() {

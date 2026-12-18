@@ -2,19 +2,13 @@ import SwiftUI
 
 struct ForumListView: View {
     @EnvironmentObject private var environment: AppEnvironment
+    @EnvironmentObject private var followed: FollowedForumsStore
     @Environment(\.dismiss) private var dismiss
     let account: Account
     private let openForumInParent: ((Forum) -> Void)?
     @ObservedObject private var blocklistStore = BlocklistStore.shared
-    @State private var forums: [Forum] = []
-    @State private var isLoading = false
-    @State private var didLoad = false
-    @State private var errorMessage: String?
     @State private var searchText = ""
-    @State private var requestGeneration = 0
-    @State private var loadTask: Task<[Forum], Error>?
     @State private var selectedForum: ForumHubRoute?
-    @State private var navigationSourceLifecycle = NavigationSourceLifecycleState()
 
     init(
         account: Account,
@@ -23,6 +17,8 @@ struct ForumListView: View {
         self.account = account
         self.openForumInParent = openForumInParent
     }
+
+    private var forums: [Forum] { followed.forums ?? [] }
 
     private var visibleForums: [Forum] {
         ForumListPresentationPolicy.visibleForums(
@@ -34,14 +30,16 @@ struct ForumListView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if didLoad {
+            if followed.forums != nil {
                 followedForumSearchField
             }
 
             Group {
-                if isLoading && didLoad == false {
-                    ReaderStateView.loading("正在加载贴吧")
-                } else if let errorMessage, forums.isEmpty {
+                if followed.isLoading && followed.forums == nil {
+                    ForumLoadingPlaceholder()
+                        .padding()
+                        .frame(maxHeight: .infinity, alignment: .top)
+                } else if let errorMessage = followed.errorMessage, forums.isEmpty {
                     ReaderStateScrollView(refresh: { await reload() }) {
                         ReaderStateView.error(message: errorMessage) {
                             Task { await reload() }
@@ -70,7 +68,7 @@ struct ForumListView: View {
                                 .accessibilityIdentifier("followed-forum-row")
                             }
 
-                            if let errorMessage {
+                            if let errorMessage = followed.errorMessage {
                                 InlineLoadErrorView(message: errorMessage) {
                                     Task { await reload() }
                                 }
@@ -80,7 +78,7 @@ struct ForumListView: View {
                     }
                     .accessibilityIdentifier("followed-forum-list")
                     .shortPullRefresh(
-                        isEnabled: didLoad && isLoading == false,
+                        isEnabled: !followed.isLoading,
                         surface: .grouped,
                         accessibilityIdentifier: "forum-list-refresh-animation"
                     ) {
@@ -101,20 +99,10 @@ struct ForumListView: View {
                     }
             }
         }
-        .task {
-            guard didLoad == false else { return }
-            await reload()
-        }
         .onReceive(environment.accountStore.accountDidChange) { current in
             guard current?.sessionIdentity != account.sessionIdentity else { return }
-            loadTask?.cancel()
-            requestGeneration += 1
-            forums = []
             selectedForum = nil
             dismiss()
-        }
-        .onReceive(environment.socialRelationshipState.forumFollowDidChange) { change in
-            applyForumFollowChange(change)
         }
         .onChange(of: blocklistStore.entries) { _ in
             guard let selectedForum,
@@ -133,15 +121,6 @@ struct ForumListView: View {
                 }
                 .accessibilityLabel("设置")
             }
-        }
-        .onAppear { navigationSourceLifecycle.didAppear() }
-        .onDisappear {
-            guard navigationSourceLifecycle.shouldTearDown(
-                isPresentingLocalDestination: selectedForum != nil
-            ) else { return }
-            loadTask?.cancel()
-            requestGeneration += 1
-            isLoading = false
         }
         .fullScreenInteractiveNavigationPop()
     }
@@ -206,7 +185,6 @@ struct ForumListView: View {
         guard ForumListTapPolicy.destination(for: .rowBackground) == .forum else { return }
         RecentForumStore.shared.save(forum)
         if let openForumInParent {
-            navigationSourceLifecycle.beginParentNavigation()
             openForumInParent(forum)
         } else {
             selectedForum = ForumHubRoute(forum: forum)
@@ -214,60 +192,7 @@ struct ForumListView: View {
     }
 
     private func reload() async {
-        loadTask?.cancel()
-        requestGeneration += 1
-        let generation = requestGeneration
-        let requestedSession = account.sessionIdentity
-        isLoading = true
-        errorMessage = nil
-
-        do {
-            let task = Task { try await environment.api.followedForums(account: account) }
-            loadTask = task
-            let loaded = try await task.value
-            guard generation == requestGeneration,
-                  requestedSession == account.sessionIdentity else { return }
-            forums = environment.socialRelationshipState.reconciledFollowedForums(
-                accountID: account.id,
-                loaded: loaded
-            )
-            environment.socialRelationshipState.seedFollowedForums(
-                accountID: account.id,
-                forums: forums
-            )
-        } catch is CancellationError {
-            guard generation == requestGeneration,
-                  requestedSession == account.sessionIdentity else { return }
-            loadTask = nil
-            isLoading = false
-            return
-        } catch {
-            guard generation == requestGeneration,
-                  requestedSession == account.sessionIdentity else { return }
-            errorMessage = ReaderErrorMessage.message(for: error)
-        }
-        guard generation == requestGeneration,
-              requestedSession == account.sessionIdentity else { return }
-        loadTask = nil
-        isLoading = false
-        didLoad = true
-    }
-
-    private func applyForumFollowChange(_ change: ForumFollowChange) {
-        guard change.accountID == account.id else { return }
-        if change.isFollowed {
-            if let index = forums.firstIndex(where: {
-                SocialRelationshipState.sameForum($0, change.forum)
-            }) {
-                forums[index] = change.forum
-            } else {
-                forums.insert(change.forum, at: 0)
-            }
-        } else {
-            forums.removeAll { SocialRelationshipState.sameForum($0, change.forum) }
-        }
-        didLoad = true
-        errorMessage = nil
+        await followed.refresh(account: account)
     }
 }
 

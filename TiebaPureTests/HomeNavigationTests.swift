@@ -3,6 +3,52 @@ import UIKit
 @testable import TiebaPure
 
 final class HomeNavigationTests: XCTestCase {
+    func testLaunchTabAcceptsOnlyKnownChoices() throws {
+        let suite = "launch-tab-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertEqual(RootTab.launchTab(defaults: defaults), .home)
+        for tab in RootTab.allCases {
+            defaults.set(tab.rawValue, forKey: RootTab.launchKey)
+            XCTAssertEqual(RootTab.launchTab(defaults: defaults), tab)
+        }
+        defaults.set("unknown", forKey: RootTab.launchKey)
+        XCTAssertEqual(RootTab.launchTab(defaults: defaults), .home)
+    }
+
+    func testHorizontalSwipesMoveOneTabAndRespectBoundsAndIntent() {
+        func swipe(_ tab: RootTab, _ dx: CGFloat, dy: CGFloat = 0, speed: CGFloat = 0) -> RootTab? {
+            tab.destination(translation: CGPoint(x: dx, y: dy), velocity: CGPoint(x: speed, y: 0))
+        }
+        XCTAssertEqual(swipe(.home, -100), .forums)
+        XCTAssertEqual(swipe(.forums, -30, speed: -700), .me)
+        XCTAssertEqual(swipe(.me, 200), .forums)
+        XCTAssertEqual(swipe(.forums, 100), .home)
+        XCTAssertNil(swipe(.home, 100))
+        XCTAssertNil(swipe(.me, -100))
+        XCTAssertNil(swipe(.forums, -10, speed: -900))
+        XCTAssertNil(swipe(.forums, -100, dy: 90))
+        XCTAssertNil(swipe(.forums, 65, speed: -400))
+    }
+
+    @MainActor
+    func testModernTabsRefreshOnlyOnReselectingHome() throws {
+        guard #available(iOS 18.0, *) else { throw XCTSkip("Requires UITab") }
+        let controller = UITabBarController()
+        let home = UITab(title: "首页", image: nil, identifier: "home") { _ in UIViewController() }
+        let forums = UITab(title: "进吧", image: nil, identifier: "forums") { _ in UIViewController() }
+        controller.tabs = [home, forums]
+        controller.selectedTab = home
+        var refreshes = 0
+        let observer = TabSelectionObserver.Coordinator { refreshes += 1 }
+        observer.attach(to: controller)
+        XCTAssertFalse(observer.tabBarController(controller, shouldSelectTab: home))
+        XCTAssertTrue(observer.tabBarController(controller, shouldSelectTab: forums))
+        controller.selectedTab = forums
+        XCTAssertTrue(observer.tabBarController(controller, shouldSelectTab: home))
+        XCTAssertEqual(refreshes, 1)
+    }
+
     @MainActor
     func testHomeReselectIsHandledBeforeNativeNavigationCanChange() {
         let tabBar = UITabBarController()

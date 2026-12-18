@@ -12,6 +12,7 @@ struct SettingsView: View {
     @State private var confirmsLogout = false
     @State private var isLoggingOut = false
     @State private var logoutErrorMessage: String?
+    @AppStorage(RootTab.launchKey) private var launchTab = RootTab.home
     @AppStorage(EdgeBackPreferences.enabledKey) private var edgeBackEnabled = true
     @AppStorage(EdgeBackPreferences.widthKey(.outer, .left))
     private var outerLeftWidth = EdgeBackPreferences.defaultWidth(.outer, .left)
@@ -66,6 +67,17 @@ struct SettingsView: View {
                 .frame(maxWidth: .infinity)
             } footer: {
                 Text("选择后会立即应用；跟随系统会随 iPhone 的外观设置自动切换。")
+            }
+
+            Section {
+                Picker("启动页", selection: $launchTab) {
+                    ForEach(RootTab.allCases, id: \.self) { tab in
+                        Text(tab.title).tag(tab)
+                    }
+                }
+                .accessibilityIdentifier("settings-launch-tab")
+            } footer: {
+                Text("下次启动时打开所选页面。在首页、进吧和我的页面中间左右滑动，即可切换标签。")
             }
 
             Section {

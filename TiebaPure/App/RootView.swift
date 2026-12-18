@@ -7,6 +7,7 @@ struct RootView: View {
     @State private var account: Account?
     @State private var lastScenePhase: ScenePhase = .inactive
     @State private var didLoadAccount = false
+    @State private var homePreview: [ThreadSummary] = []
     @State private var externalRoute: ExternalRoute?
     @State private var accountTransitionTask: Task<Void, Never>?
     @State private var accountTransitionGeneration = 0
@@ -17,10 +18,9 @@ struct RootView: View {
     var body: some View {
         Group {
             if didLoadAccount == false {
-                ProgressView()
-                    .controlSize(.large)
+                TiebaPureTheme.ColorToken.readerGroupedBackground.ignoresSafeArea()
             } else {
-                MainTabView(account: account)
+                MainTabView(account: account, homePreview: homePreview)
             }
         }
         .task {
@@ -199,6 +199,12 @@ struct RootView: View {
         }
         guard Task.isCancelled == false,
               generation == accountTransitionGeneration else { return }
+        if !didLoadAccount || previousAccount?.sessionIdentity != newAccount?.sessionIdentity {
+            let preview = await environment.launchCache.restore(for: newAccount)
+            guard !Task.isCancelled, generation == accountTransitionGeneration else { return }
+            homePreview = preview.home ?? []
+            environment.followedForums.start(account: newAccount, cached: preview.forums)
+        }
         account = newAccount
         if newAccount?.sessionIdentity != expiringSession {
             expiringSession = nil
@@ -294,7 +300,8 @@ private struct ExternalRouteView: View {
 
 private struct MainTabView: View {
     let account: Account?
-    @State private var selectedTab: RootTab = .home
+    let homePreview: [ThreadSummary]
+    @State private var selectedTab = RootTab.launchTab()
     @State private var homeRefreshToken = 0
 
     var body: some View {
@@ -306,7 +313,11 @@ private struct MainTabView: View {
             }
         }
         .background(
-            TabSelectionObserver {
+            TabSelectionObserver(onSwipe: { translation, velocity in
+                if let tab = selectedTab.destination(translation: translation, velocity: velocity) {
+                    selectedTab = tab
+                }
+            }) {
                 homeRefreshToken += 1
             }
         )
@@ -329,17 +340,17 @@ private struct MainTabView: View {
     @available(iOS 18.0, *)
     private var modernTabView: some View {
         TabView(selection: tabSelection) {
-            Tab("首页", systemImage: "house", value: RootTab.home) {
-                HomeView(account: account, refreshToken: homeRefreshToken)
+            Tab(RootTab.home.title, systemImage: "house", value: RootTab.home) {
+                HomeView(account: account, homePreview: homePreview, refreshToken: homeRefreshToken)
                     .duoPortraitSingleColumn()
             }
 
-            Tab("进吧", systemImage: "square.grid.2x2", value: RootTab.forums) {
+            Tab(RootTab.forums.title, systemImage: "square.grid.2x2", value: RootTab.forums) {
                 ForumHubView(account: account)
                     .duoPortraitSingleColumn()
             }
 
-            Tab("我的", systemImage: "person.circle", value: RootTab.me) {
+            Tab(RootTab.me.title, systemImage: "person.circle", value: RootTab.me) {
                 MeView(account: account)
             }
         }
@@ -347,23 +358,23 @@ private struct MainTabView: View {
 
     private var legacyTabView: some View {
         TabView(selection: tabSelection) {
-            HomeView(account: account, refreshToken: homeRefreshToken)
+            HomeView(account: account, homePreview: homePreview, refreshToken: homeRefreshToken)
                 .duoPortraitSingleColumn()
                 .tabItem {
-                    Label("首页", systemImage: "house")
+                    Label(RootTab.home.title, systemImage: "house")
                 }
                 .tag(RootTab.home)
 
             ForumHubView(account: account)
                 .duoPortraitSingleColumn()
                 .tabItem {
-                    Label("进吧", systemImage: "square.grid.2x2")
+                    Label(RootTab.forums.title, systemImage: "square.grid.2x2")
                 }
                 .tag(RootTab.forums)
 
             MeView(account: account)
                 .tabItem {
-                    Label("我的", systemImage: "person.circle")
+                    Label(RootTab.me.title, systemImage: "person.circle")
                 }
                 .tag(RootTab.me)
         }
@@ -379,17 +390,43 @@ private struct MainTabView: View {
     }
 }
 
-enum RootTab: Hashable {
+enum RootTab: String, CaseIterable {
     case home
     case forums
     case me
+
+    static let launchKey = "navigation.launchTab"
+
+    static func launchTab(defaults: UserDefaults = .standard) -> Self {
+        defaults.string(forKey: launchKey).flatMap(Self.init(rawValue:)) ?? .home
+    }
+
+    var title: String {
+        switch self {
+        case .home: "首页"
+        case .forums: "进吧"
+        case .me: "我的"
+        }
+    }
+
+    func destination(translation: CGPoint, velocity: CGPoint) -> Self? {
+        let dx = translation.x
+        let speed = dx < 0 ? -velocity.x : velocity.x
+        guard abs(dx) > 1.75 * abs(translation.y),
+              (abs(dx) >= 60 && speed > -200) || (abs(dx) >= 24 && speed > 500),
+              let index = Self.allCases.firstIndex(of: self) else { return nil }
+        return Self(tabIndex: index + (dx < 0 ? 1 : -1))
+    }
 }
 
 struct TabSelectionObserver: UIViewControllerRepresentable {
+    let onSwipe: (CGPoint, CGPoint) -> Void
     let onReselectHome: () -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onReselectHome: onReselectHome)
+        let coordinator = Coordinator(onReselectHome: onReselectHome)
+        coordinator.onSwipe = onSwipe
+        return coordinator
     }
 
     func makeUIViewController(context: Context) -> Controller {
@@ -397,6 +434,7 @@ struct TabSelectionObserver: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: Controller, context: Context) {
+        context.coordinator.onSwipe = onSwipe
         context.coordinator.onReselectHome = onReselectHome
         controller.coordinator = context.coordinator
         controller.isObservationActive = true
@@ -471,8 +509,16 @@ struct TabSelectionObserver: UIViewControllerRepresentable {
         }
     }
 
-    final class Coordinator: NSObject, UITabBarControllerDelegate {
+    final class Coordinator: NSObject, UITabBarControllerDelegate, UIGestureRecognizerDelegate {
         var onReselectHome: () -> Void
+        var onSwipe: ((CGPoint, CGPoint) -> Void)?
+        private lazy var swipe: UIPanGestureRecognizer = {
+            let pan = UIPanGestureRecognizer(target: self, action: #selector(handleSwipe))
+            pan.maximumNumberOfTouches = 1
+            pan.delaysTouchesEnded = false
+            pan.delegate = self
+            return pan
+        }()
         private weak var observedController: UITabBarController?
         private weak var previousDelegate: UITabBarControllerDelegate?
 
@@ -488,14 +534,65 @@ struct TabSelectionObserver: UIViewControllerRepresentable {
             previousDelegate = tabBarController.delegate
             observedController = tabBarController
             tabBarController.delegate = self
+            tabBarController.view.addGestureRecognizer(swipe)
         }
 
         func detach() {
+            swipe.view?.removeGestureRecognizer(swipe)
             if let observedController, observedController.delegate === self {
                 observedController.delegate = previousDelegate
             }
             observedController = nil
             previousDelegate = nil
+        }
+
+        @objc private func handleSwipe(_ pan: UIPanGestureRecognizer) {
+            guard pan.state == .ended else { return }
+            onSwipe?(pan.translation(in: pan.view), pan.velocity(in: pan.view))
+        }
+
+        func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard let content = observedController?.selectedViewController?.viewIfLoaded,
+                  let target = touch.view, target.isDescendant(of: content) else { return false }
+            var ancestor: UIView? = target
+            while let view = ancestor, view !== content {
+                if view is UITextInput || view is UINavigationBar || view is UISlider { return false }
+                if let scroll = view as? UIScrollView, scroll.isScrollEnabled,
+                   scroll.alwaysBounceHorizontal || scroll.contentSize.width > scroll.bounds.width + 1 {
+                    return false
+                }
+                ancestor = view.superview
+            }
+            return true
+        }
+
+        func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+            guard let window = gesture.view?.window else { return false }
+            let velocity = swipe.velocity(in: window)
+            guard abs(velocity.x) > 1.75 * abs(velocity.y) else { return false }
+            // EdgeBackPan has priority over every pan in the window. Reuse
+            // its navigation resolution to exclude keyboards, pushed pages,
+            // sheets, search, and an open Duo reading pane.
+            switch EdgeBackStep.resolve(in: window, at: gesture.location(in: window)) {
+            case .home, .refresh, .exit: return true
+            default: return false
+            }
+        }
+
+        func gestureRecognizer(_ gesture: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            other.view is UIScrollView && other is UIPanGestureRecognizer
+        }
+
+        @available(iOS 18.0, *)
+        func tabBarController(_ tabBarController: UITabBarController, shouldSelectTab tab: UITab) -> Bool {
+            // Modern SwiftUI tabs can dispatch the UITab delegate callback
+            // instead of the view-controller one.
+            if tabBarController.selectedTab === tab, tabBarController.tabs.first === tab {
+                onReselectHome()
+                return false
+            }
+            return previousDelegate?.tabBarController?(tabBarController, shouldSelectTab: tab) ?? true
         }
 
         func tabBarController(
@@ -545,15 +642,7 @@ enum RootTabHitTester {
 
 extension RootTab {
     init?(tabIndex: Int) {
-        switch tabIndex {
-        case 0:
-            self = .home
-        case 1:
-            self = .forums
-        case 2:
-            self = .me
-        default:
-            return nil
-        }
+        guard Self.allCases.indices.contains(tabIndex) else { return nil }
+        self = Self.allCases[tabIndex]
     }
 }

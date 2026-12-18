@@ -1,22 +1,17 @@
 import SwiftUI
 
 struct ForumHubView: View {
-    @EnvironmentObject private var environment: AppEnvironment
+    @EnvironmentObject private var followed: FollowedForumsStore
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     let account: Account?
 
     @EnvironmentObject private var signCoordinator: ForumSignCoordinator
     @ObservedObject private var recentStore = RecentForumStore.shared
     @ObservedObject private var blocklistStore = BlocklistStore.shared
-    @State private var followedForums: [Forum] = []
-    @State private var isLoadingFollowed = false
-    @State private var didLoadFollowed = false
-    @State private var followedError: String?
     @State private var forumInput = ""
+    @FocusState private var isForumInputFocused: Bool
     @State private var navigationPath: [ForumHubNavigationRoute] = []
     @State private var splitDetailPath: [ReaderSplitThreadRoute] = []
-    @State private var requestGeneration = 0
-    @State private var loadTask: Task<[Forum], Error>?
     @State private var isManagingRecentForums = false
     @State private var showsClearRecentConfirmation = false
     @State private var showsRecentStorageError = false
@@ -44,27 +39,6 @@ struct ForumHubView: View {
 
     private var hubColumn: some View {
         Form {
-            Section("打开贴吧") {
-                HStack(spacing: TiebaPureTheme.Spacing.sm) {
-                    TextField("输入吧名", text: $forumInput)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .submitLabel(.go)
-                        .onSubmit { openForum(named: forumInput) }
-
-                    Button {
-                        openForum(named: forumInput)
-                    } label: {
-                        Image(systemName: "arrow.right.circle")
-                            .font(.system(size: TiebaPureTheme.IconSize.toolbar))
-                    }
-                    .buttonStyle(.plain)
-                    .minTouchTarget()
-                    .disabled(forumInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .accessibilityLabel("进入贴吧")
-                }
-            }
-
             if visibleRecentForums.isEmpty == false {
                 Section {
                     ForumTileGrid(
@@ -115,10 +89,9 @@ struct ForumHubView: View {
 
             Section {
                 if let account {
-                    if isLoadingFollowed && didLoadFollowed == false {
-                        ProgressView()
-                            .accessibilityLabel("正在加载关注贴吧")
-                    } else if let followedError, visibleFollowedForums.isEmpty {
+                    if followed.isLoading && followed.forums == nil {
+                        ForumLoadingPlaceholder()
+                    } else if let followedError = followed.errorMessage, visibleFollowedForums.isEmpty {
                         VStack(alignment: .leading, spacing: TiebaPureTheme.Spacing.xs) {
                             Text("加载失败")
                                 .font(.body.weight(.semibold))
@@ -126,7 +99,7 @@ struct ForumHubView: View {
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                             Button("重试") {
-                                Task { await loadFollowed(account: account) }
+                                Task { await followed.refresh(account: account) }
                             }
                             .buttonStyle(.bordered)
                             .minTouchTarget()
@@ -136,9 +109,9 @@ struct ForumHubView: View {
                         Text("没有关注贴吧")
                             .foregroundStyle(.secondary)
                     } else {
-                        if let followedError {
+                        if let followedError = followed.errorMessage {
                             InlineLoadErrorView(message: followedError) {
-                                Task { await loadFollowed(account: account) }
+                                Task { await followed.refresh(account: account) }
                             }
                         }
                         ForumTileGrid(
@@ -182,18 +155,22 @@ struct ForumHubView: View {
             }
         }
         .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.interactively)
         .accessibilityIdentifier("forum-hub-list")
         .shortPullRefresh(
-            isEnabled: isLoadingFollowed == false,
+            isEnabled: !followed.isLoading,
             surface: .grouped,
             accessibilityIdentifier: "forum-hub-refresh-animation"
         ) {
             recentStore.reload()
             if let account {
-                await loadFollowed(account: account)
+                await followed.refresh(account: account)
             }
         }
         .background(TiebaPureTheme.ColorToken.readerGroupedBackground)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            forumInputBar
+        }
         .navigationTitle("进吧")
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog(
@@ -217,31 +194,9 @@ struct ForumHubView: View {
             Text(signSummaryMessage ?? "")
         }
         .interactiveNavigationPopRevealSource()
-        .task {
-            guard let account, didLoadFollowed == false else { return }
-            await loadFollowed(account: account)
-        }
         .onChange(of: account?.sessionIdentity) { _ in
-            requestGeneration += 1
-            loadTask?.cancel()
-            followedForums = []
-            followedError = nil
-            didLoadFollowed = false
-            isLoadingFollowed = false
             navigationPath = []
             splitDetailPath = []
-            if let account {
-                Task { await loadFollowed(account: account) }
-            }
-        }
-        .onReceive(environment.socialRelationshipState.forumFollowDidChange) { change in
-            applyForumFollowChange(change)
-        }
-        .onDisappear {
-            guard navigationPath.isEmpty else { return }
-            loadTask?.cancel()
-            requestGeneration += 1
-            isLoadingFollowed = false
         }
         .navigationDestination(for: ForumHubNavigationRoute.self) { route in
             switch route {
@@ -310,6 +265,50 @@ struct ForumHubView: View {
         }
     }
 
+    private var forumInputBar: some View {
+        HStack(spacing: TiebaPureTheme.Spacing.xs) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+
+            TextField("输入吧名", text: $forumInput)
+                .focused($isForumInputFocused)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.go)
+                .onSubmit { openForum(named: forumInput) }
+
+            if forumInput.isEmpty == false {
+                Button {
+                    forumInput = ""
+                    isForumInputFocused = true
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                        .minTouchTarget()
+                }
+                .accessibilityLabel("清空吧名")
+            }
+
+            Button {
+                openForum(named: forumInput)
+            } label: {
+                Image(systemName: "arrow.right.circle.fill")
+                    .font(.system(size: TiebaPureTheme.IconSize.toolbar))
+                    .minTouchTarget()
+            }
+            .disabled(ForumHubRoutePolicy.route(forInput: forumInput) == nil)
+            .accessibilityLabel("进入贴吧")
+        }
+        .padding(.leading, TiebaPureTheme.Spacing.md)
+        .background(TiebaPureTheme.ColorToken.readerSecondarySurface, in: Capsule())
+        .readableWidth()
+        .padding(.horizontal, TiebaPureTheme.Spacing.md)
+        .padding(.vertical, TiebaPureTheme.Spacing.xs)
+        .frame(maxWidth: .infinity)
+        .background(.regularMaterial)
+    }
+
     private var signSummaryIsPresented: Binding<Bool> {
         Binding(
             get: { signSummaryMessage != nil },
@@ -326,7 +325,7 @@ struct ForumHubView: View {
             signSummaryMessage = signCoordinator.lastError
                 ?? ForumSignSummaryText.message(for: summary)
             // A check-in changes the level and rank shown next to each forum.
-            await loadFollowed(account: account)
+            await followed.refresh(account: account)
         }
     }
 
@@ -356,7 +355,7 @@ struct ForumHubView: View {
     }
 
     private var visibleFollowedForums: [Forum] {
-        followedForums.filter(TiebaContentFilter.shouldKeep(forum:))
+        (followed.forums ?? []).filter(TiebaContentFilter.shouldKeep(forum:))
     }
 
     private func bridgeDetailForSizeClassChange(to sizeClass: UserInterfaceSizeClass?) {
@@ -406,80 +405,12 @@ struct ForumHubView: View {
 
     private func openForum(_ forum: Forum) {
         guard ForumHubTapPolicy.destination(for: .rowBackground) == .forum else { return }
+        isForumInputFocused = false
         recentStore.save(forum)
         if DuoDevice.isDuoHardware, horizontalSizeClass == .regular {
             splitDetailPath = []
         }
         navigationPath.append(.forum(ForumHubRoutePolicy.route(for: forum)))
-    }
-
-    private func loadFollowed(account: Account) async {
-        loadTask?.cancel()
-        requestGeneration += 1
-        let generation = requestGeneration
-        let accountID = account.id
-        let requestedSession = account.sessionIdentity
-        isLoadingFollowed = true
-        followedError = nil
-
-        do {
-            let task = Task { try await environment.api.followedForums(account: account) }
-            loadTask = task
-            let loaded = try await task.value
-            guard generation == requestGeneration,
-                  requestedSession == self.account?.sessionIdentity else { return }
-            followedForums = environment.socialRelationshipState.reconciledFollowedForums(
-                accountID: accountID,
-                loaded: loaded
-            )
-            environment.socialRelationshipState.seedFollowedForums(
-                accountID: accountID,
-                forums: followedForums
-            )
-        } catch is CancellationError {
-            guard generation == requestGeneration,
-                  requestedSession == self.account?.sessionIdentity else { return }
-            loadTask = nil
-            isLoadingFollowed = false
-            return
-        } catch {
-            guard generation == requestGeneration,
-                  requestedSession == self.account?.sessionIdentity else { return }
-            followedError = ReaderErrorMessage.message(for: error)
-        }
-        guard generation == requestGeneration,
-              requestedSession == self.account?.sessionIdentity else { return }
-        loadTask = nil
-        isLoadingFollowed = false
-        didLoadFollowed = true
-    }
-
-    private func applyForumFollowChange(_ change: ForumFollowChange) {
-        guard change.accountID == account?.id else { return }
-        if change.isFollowed {
-            if let index = followedForums.firstIndex(where: {
-                SocialRelationshipState.sameForum($0, change.forum)
-            }) {
-                followedForums[index] = change.forum
-            } else {
-                followedForums.insert(change.forum, at: 0)
-            }
-        } else {
-            followedForums.removeAll {
-                SocialRelationshipState.sameForum($0, change.forum)
-            }
-        }
-        didLoadFollowed = true
-        followedError = nil
-    }
-
-    private func forumMetadata(_ forum: Forum) -> String {
-        [
-            forum.threadCount > 0 ? "\(forum.threadCount)个帖子" : "",
-            forum.memberCount > 0 ? "\(forum.memberCount)位吧友" : ""
-        ]
-        .filter { $0.isEmpty == false }
-        .joined(separator: " · ")
     }
 }
 

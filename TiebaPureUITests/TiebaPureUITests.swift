@@ -1998,6 +1998,96 @@ final class TiebaPureUITests: XCTestCase {
         )
     }
 
+    private func seedLaunchCache() -> [String: String] {
+        let environment = ["TIEBAPURE_FIXTURE_LAUNCH_CACHE": UUID().uuidString]
+        let app = launchApp(account: "loggedIn", additionalEnvironment: environment)
+        let title = "确定性主帖：回复筛选与媒体布局"
+        XCTAssertTrue(app.buttons[title].waitForExistence(timeout: 8))
+        rootTab("进吧", in: app).tap()
+        XCTAssertTrue(app.buttons["forum-hub-forum-row"].firstMatch.waitForExistence(timeout: 5))
+        app.terminate()
+        return environment
+    }
+
+    func testColdRelaunchShowsBothCachedListsWhileNetworkIsSlow() {
+        var slow = seedLaunchCache()
+        slow["TIEBAPURE_FIXTURE_DELAY_MS"] = "60000"
+        let reopened = launchApp(scenario: "empty", account: "loggedIn", additionalEnvironment: slow)
+        XCTAssertTrue(reopened.buttons["确定性主帖：回复筛选与媒体布局"].waitForExistence(timeout: 5))
+        XCTAssertFalse(reopened.descendants(matching: .any)["home-loading-placeholder"].exists)
+        rootTab("进吧", in: reopened).tap()
+        XCTAssertTrue(reopened.buttons["forum-hub-forum-row"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(reopened.descendants(matching: .any)["forums-loading-placeholder"].exists)
+        rootTab("我的", in: reopened).tap()
+        reopened.buttons["关注的吧"].tap()
+        XCTAssertTrue(reopened.buttons["followed-forum-row"].firstMatch.waitForExistence(timeout: 5))
+    }
+
+    func testOfflineLaunchKeepsCachedListsUntilSuccessfulEmptyResponse() {
+        let environment = seedLaunchCache()
+        let title = "确定性主帖：回复筛选与媒体布局"
+        let offline = launchApp(scenario: "error", account: "loggedIn", additionalEnvironment: environment)
+        XCTAssertTrue(offline.buttons[title].waitForExistence(timeout: 5))
+        rootTab("进吧", in: offline).tap()
+        XCTAssertTrue(offline.staticTexts["网络不可用，请检查网络连接。"].waitForExistence(timeout: 5))
+        XCTAssertTrue(offline.buttons["forum-hub-forum-row"].firstMatch.exists)
+        offline.terminate()
+
+        let online = launchApp(scenario: "empty", account: "loggedIn", additionalEnvironment: environment)
+        XCTAssertTrue(online.staticTexts["暂无推荐"].waitForExistence(timeout: 5))
+        XCTAssertFalse(online.buttons[title].exists)
+        rootTab("进吧", in: online).tap()
+        XCTAssertTrue(online.staticTexts["没有关注贴吧"].waitForExistence(timeout: 5))
+        XCTAssertFalse(online.buttons["forum-hub-forum-row"].firstMatch.exists)
+    }
+
+    func testLaunchTabSettingTakesEffectOnNextLaunch() {
+        let app = launchApp()
+        rootTab("我的", in: app).tap()
+        let entry = app.buttons["app-settings-entry"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+        entry.tap()
+        let picker = app.buttons["settings-launch-tab"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        picker.tap()
+        let option = app.buttons["进吧"].firstMatch
+        XCTAssertTrue(option.waitForExistence(timeout: 5))
+        option.tap()
+        XCTAssertTrue(app.navigationBars["设置"].exists)
+        app.terminate()
+        let reopened = launchApp(additionalArguments: ["UITEST_PRESERVE_LAUNCH_TAB"])
+        XCTAssertTrue(reopened.textFields["输入吧名"].waitForExistence(timeout: 8))
+        XCTAssertFalse(reopened.buttons["home-search-button"].exists)
+    }
+
+    func testHorizontalSwipesSwitchRootTabsAndLeaveSettingsAlone() {
+        let app = launchApp(scenario: "refreshUpdate", disableAnimations: false)
+        let home = app.buttons["home-search-button"]
+        let field = app.textFields["输入吧名"]
+        let settings = app.buttons["app-settings-entry"]
+        func swipe(left: Bool) {
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: left ? 0.72 : 0.28, dy: 0.48))
+            let to = app.coordinate(withNormalizedOffset: CGVector(dx: left ? 0.28 : 0.72, dy: 0.48))
+            from.press(forDuration: 0.08, thenDragTo: to)
+        }
+        XCTAssertTrue(home.waitForExistence(timeout: 8))
+        swipe(left: true)
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        swipe(left: true)
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        swipe(left: false)
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        swipe(left: false)
+        XCTAssertTrue(home.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["下拉刷新已更新"].exists)
+        rootTab("我的", in: app).tap()
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.tap()
+        XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 5))
+        swipe(left: false)
+        XCTAssertFalse(field.exists)
+    }
+
     func testForumHubAndMeKeepLoginOutOfHome() {
         let app = launchApp()
 
@@ -2041,14 +2131,16 @@ final class TiebaPureUITests: XCTestCase {
         )
 
         let initialFrame = title.frame
+        let initialInputFrame = forumField.frame
+        XCTAssertGreaterThan(initialInputFrame.midY, app.frame.height * 0.65)
         assertNavigationTitle(title, staysInside: navigationBar)
 
-        let pullDelta = min(96 / max(forumList.frame.height, 1), 0.70)
+        let pullDelta = min(150 / max(forumList.frame.height, 1), 0.40)
         let refreshStart = forumList.coordinate(
-            withNormalizedOffset: CGVector(dx: 0.5, dy: 0.20)
+            withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)
         )
         let refreshEnd = forumList.coordinate(
-            withNormalizedOffset: CGVector(dx: 0.5, dy: 0.20 + pullDelta)
+            withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35 + pullDelta)
         )
         refreshStart.press(forDuration: 0.1, thenDragTo: refreshEnd)
         let refreshAnimation = app.descendants(matching: .any)[
@@ -2069,12 +2161,16 @@ final class TiebaPureUITests: XCTestCase {
             forumList.swipeUp()
             assertNavigationTitle(title, staysInside: navigationBar)
         }
-        XCTAssertFalse(forumField.isHittable, "测试必须先让进吧列表明确离开顶部")
-        for _ in 0..<12 where forumField.isHittable == false {
+        XCTAssertTrue(forumField.isHittable, "滚动时底部仍应能输入吧名")
+        XCTAssertEqual(forumField.frame.midY, initialInputFrame.midY, accuracy: 1)
+        let manageButton = app.buttons["forum-hub-recent-manage"]
+        XCTAssertFalse(manageButton.isHittable, "测试必须先让进吧列表明确离开顶部")
+        for _ in 0..<12 where manageButton.isHittable == false {
             forumList.swipeDown()
             assertNavigationTitle(title, staysInside: navigationBar)
         }
-        XCTAssertTrue(forumField.isHittable, "滚动验证结束后必须回到进吧页顶部")
+        XCTAssertTrue(manageButton.isHittable, "滚动验证结束后必须回到进吧页顶部")
+        XCTAssertEqual(forumField.frame.midY, initialInputFrame.midY, accuracy: 1)
         RunLoop.current.run(until: Date().addingTimeInterval(0.3))
 
         XCTAssertEqual(title.frame.midX, initialFrame.midX, accuracy: 1)
